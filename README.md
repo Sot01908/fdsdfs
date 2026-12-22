@@ -123,5 +123,7 @@ npm test
 - **Entrar com nome e telefone é prático, mas não é uma senha.** Quem souber os dois consegue ver e cancelar os horários daquela pessoa. Por isso o painel, que mostra o telefone de todo mundo, pede senha.
 - Dois clientes nunca ficam com o mesmo horário: o banco confere e grava num comando só.
 - Se a internet cair bem na hora de marcar, é só tocar em **Marcar horário** de novo: o horário não é marcado duas vezes.
+- **A agenda abre até um ano à frente**, um mês por vez (`mesesAFrente`, em [`src/config.js`](src/config.js)). Feriado não fecha sozinho: feche o dia no painel, em **Fechar a agenda**.
+- Domingo e segunda aparecem fechados para os clientes. No painel, a Daiane consegue encaixar alguém nesses dias, se quiser.
 - Cada telefone pode ter até 3 horários futuros.
 - Feito para iPhone com iOS 14, Chrome 86 e Samsung Internet 14, ou mais novos. Em celular mais antigo, a página avisa e sugere outro.

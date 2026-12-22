@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, mock } from "node:test";
 import worker from "../src/worker.js";
+import { horariosLivres } from "../public/horarios.js";
 import { bancoDeTeste } from "./banco-de-teste.js";
 
 export const JOAO = { nome: "João Silva", telefone: "(35) 99123-4567" };
@@ -142,7 +143,11 @@ export async function chama(rota, corpo, cabecalhos = {}) {
 }
 
 export const marca = (quem, hora = "09:00", servico = "corte", data = TERCA) => chama("marcar", { ...quem, servico, data, hora });
-export const livres = async (servico = "corte", data = TERCA) =>
-  (await chama("agenda")).dias.find((d) => d.data === data).livres[servico];
+/** Os horários que o site mostraria: ele recebe o que está ocupado e faz esta mesma conta. */
+export async function livres(servico = "corte", data = TERCA) {
+  const agenda = await chama("agenda");
+  const { minutos } = agenda.servicos.find((s) => s.id === servico);
+  return horariosLivres(agenda, data, minutos, [...agenda.ocupados, ...agenda.bloqueios], agenda.aPartirDe);
+}
 export const entra = async () => ({ cookie: (await chama("painel/entrar", { senha: SENHA })).cookie.split(";")[0] });
 export const rodada = () => worker.scheduled({}, site.env);

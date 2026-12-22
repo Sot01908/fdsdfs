@@ -10,6 +10,7 @@
   <link rel="icon" href="/icone.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="modulepreload" href="/comum.js">
+  <link rel="modulepreload" href="/horarios.js">
   <link rel="modulepreload" href="/nomes.js">
   <link rel="stylesheet" href="/estilo.css">
   <script type="module" src="/painel.js"></script>
@@ -61,6 +62,13 @@
 
     <fieldset>
       <legend>Dias</legend>
+      <div class="mes">
+        <select id="mes" aria-label="Mês"></select>
+        <div>
+          <button class="botao seta" id="mes-antes" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button class="botao seta" id="mes-depois" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+        </div>
+      </div>
       <div class="calendario" id="dias"></div>
     </fieldset>
 

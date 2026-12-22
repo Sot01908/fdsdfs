@@ -1,13 +1,11 @@
 import { config } from "./config.js";
-import {
-  agora, cabeNoExpediente, dataValida, diasDeTrabalho, ehCelular, emHora, emMinutos,
-  horaValida, horariosLivres, limpaNome, limpaTelefone, somaDias,
-} from "./agenda.js";
+import { agora, cabeNoExpediente, dataValida, ehCelular, horaValida, limpaNome, limpaTelefone, ultimoMes } from "./agenda.js";
 import { dentroDoLimite, preparar } from "./banco.js";
 import { confirma, desliga, liga, paraConvites, promessa, querConvite, resumo, rodaRelogio, situacao } from "./mensagens.js";
 import { ehPessoa } from "./robo.js";
 import { abreSessao, encerraSessao, fechaSessao, leSessao, senhaCerta } from "./sessao.js";
 import { ErroDaMeta } from "./whatsapp.js";
+import { emHora, emMinutos, somaDias } from "../public/horarios.js";
 import { chaveDoNome } from "../public/nomes.js";
 
 /** Erro que pode ser mostrado para quem está usando o site. */
@@ -23,34 +21,31 @@ const json = (dados, status = 200, cabecalhos = {}) =>
 
 const todos = async (consulta) => (await consulta.all()).results;
 
-/** Horários livres de um dia, para cada serviço. */
-const vagasDoDia = (data, ocupados, aPartirDe) =>
-  Object.fromEntries(config.servicos.map((s) => [s.id, horariosLivres(config, data, s.minutos, ocupados, aPartirDe)]));
+/** O que o site e o painel precisam para calcular sozinhos os horários livres de qualquer dia. */
+const regras = (hoje) => ({
+  hoje,
+  ultimoMes: ultimoMes(config, hoje),
+  servicos: config.servicos,
+  expediente: config.expediente,
+  passo: config.passo,
+});
 
 // ---------- Cliente ----------
 
+/** O site fica sabendo quais horários do ano estão ocupados, nunca por quem. */
 async function verAgenda({ db, env }) {
   const hoje = agora(config.fuso).slice(0, 10);
-  const aPartirDe = agora(config.fuso, config.antecedencia);
-  const [marcados, bloqueios, zap] = await Promise.all([
+  const [ocupados, bloqueios, zap] = await Promise.all([
     todos(db.prepare("SELECT inicio, fim FROM agendamentos WHERE fim > ?").bind(`${hoje} 00:00`)),
     todos(db.prepare("SELECT inicio, fim, motivo FROM bloqueios WHERE fim > ? ORDER BY inicio").bind(`${hoje} 00:00`)),
     situacao(env, db),
   ]);
-  const ocupados = [...marcados, ...bloqueios];
-  const limite = somaDias(hoje, config.diasAFrente + 1);
-
   return json({
-    hoje,
-    servicos: config.servicos,
-    expediente: config.expediente,
-    avisos: bloqueios.filter((b) => b.motivo && b.inicio < limite),
+    ...regras(hoje),
+    aPartirDe: agora(config.fuso, config.antecedencia),
+    ocupados,
+    bloqueios,
     whatsapp: promessa(zap),
-    dias: diasDeTrabalho(config, hoje).map((data) => ({
-      data,
-      fechado: bloqueios.some((b) => b.inicio <= `${data} 00:00` && b.fim >= `${somaDias(data, 1)} 00:00`),
-      livres: vagasDoDia(data, ocupados, aPartirDe),
-    })),
   });
 }
 
@@ -150,8 +145,7 @@ async function marcar({ db, env, corpo, depois }) {
   if (inicio < agora(config.fuso, config.antecedencia)) {
     throw new Aviso(409, "Esse horário já passou ou está muito em cima da hora. Escolha outro.");
   }
-  const ultimoDia = somaDias(agora(config.fuso).slice(0, 10), config.diasAFrente);
-  if (data > ultimoDia || de % 5 !== 0 || !cabeNoExpediente(config, data, de, ate)) {
+  if (data.slice(0, 7) > ultimoMes(config, agora(config.fuso)) || de % 5 !== 0 || !cabeNoExpediente(config, data, de, ate)) {
     throw new Aviso(409, "A barbearia não atende nesse horário. Escolha outro.");
   }
 
@@ -205,30 +199,17 @@ async function verPainel({ db, env }) {
     todos(db.prepare("SELECT id, inicio, nome, telefone FROM avisar WHERE inicio > ? ORDER BY inicio").bind(jaSao)),
     resumo(env, db),
   ]);
-  const dias = diasDeTrabalho(config, hoje);
-  const ocupados = [...agendamentos, ...bloqueios];
-  return json({
-    agora: jaSao,
-    hoje,
-    site: config.site,
-    servicos: config.servicos,
-    expediente: config.expediente,
-    dias,
-    livres: Object.fromEntries(dias.map((data) => [data, vagasDoDia(data, ocupados, jaSao)])),
-    agendamentos,
-    bloqueios,
-    avisar,
-    whatsapp,
-  });
+  return json({ ...regras(hoje), agora: jaSao, site: config.site, agendamentos, bloqueios, avisar, whatsapp });
 }
 
-/** Quem ligou ou chegou sem hora. A Daiane decide: vale em cima da hora, no almoço e em dia fechado. */
+/** Quem ligou ou chegou sem hora. A Daiane decide: vale em cima da hora, no almoço e em dia fechado, até domingo e segunda. */
 async function marcarNoPainel({ db, corpo }) {
   const cliente = { nome: limpaNome(corpo.nome), telefone: corpo.telefone ? limpaTelefone(corpo.telefone) : "" };
   if (!cliente.nome) throw new Aviso(400, "Escreva o nome do cliente.");
   if (cliente.telefone === null) throw new Aviso(400, "Confira o telefone ou deixe em branco.");
   const horario = leHorario(corpo);
-  if (!diasDeTrabalho(config, agora(config.fuso).slice(0, 10)).includes(horario.data)) {
+  const hoje = agora(config.fuso).slice(0, 10);
+  if (horario.data < hoje || horario.data.slice(0, 7) > ultimoMes(config, hoje)) {
     throw new Aviso(409, "Esse dia não está na agenda. Escolha outro.");
   }
   if (horario.ate > 24 * 60) throw new Aviso(409, "Nesse horário, o serviço terminaria depois da meia-noite. Escolha outro.");

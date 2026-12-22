@@ -1,3 +1,6 @@
+import { dataPorExtenso, diaDaSemana, formato, somaDias, somaMeses } from "./horarios.js";
+import { maiuscula } from "./nomes.js";
+
 export const $ = (id) => document.getElementById(id);
 
 /** Cria um elemento. O texto entra sempre como texto, nunca como HTML. */
@@ -38,17 +41,14 @@ export async function api(rota, corpo) {
 
 // ---------- Datas e horas ----------
 
-const formato = (opcoes) => {
-  const f = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", ...opcoes });
-  return (data) => f.format(new Date(`${data.slice(0, 10)}T00:00:00Z`));
-};
-/** Troca espaço e hífen por versões que não quebram, para "8 de janeiro" e "sexta-feira" ficarem inteiros na linha. */
-const semQuebra = (f) => (data) => f(data).replaceAll(" de ", "\u00a0de\u00a0").replace("-", "\u2011");
-export const dataLonga = semQuebra(formato({ weekday: "long", day: "numeric", month: "long" }));
+/** Troca espaço e hífen por versões que não quebram, para "8 de janeiro", "de 2027" e "sexta-feira" ficarem inteiros na linha. */
+const semQuebra = (f) => (data) => f(data)
+  .replace(/ de (?!\d)/g, "\u00a0de\u00a0").replace(/ de (?=\d)/, " de\u00a0").replace("-", "\u2011");
+export const dataLonga = semQuebra((data) => dataPorExtenso(data));
 export const diaEMes = semQuebra(formato({ day: "numeric", month: "long" }));
-export const mesCurto = (data) => formato({ month: "short" })(data).replace(".", "");
-export const diaDaSemana = (data) => new Date(`${data}T00:00:00Z`).getUTCDay();
-export const vespera = (data) => new Date(Date.parse(`${data.slice(0, 10)}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
+const mesEAno = formato({ month: "long", year: "numeric" });
+export const nomeDoMes = (mes) => mesEAno(`${mes}-01`);
+export const vespera = (data) => somaDias(data.slice(0, 10), -1);
 
 /** Volta ao espaço e ao hífen comuns, para o texto que sai do site, como o das mensagens do WhatsApp. */
 export const textoPuro = (texto) => texto.replaceAll("\u00a0", " ").replaceAll("\u2011", "-");
@@ -60,30 +60,60 @@ export const horaCurta = (hora) => `${Number(hora.slice(0, 2))}h${hora.slice(3) 
 
 const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
-/** Cabeçalho e células do calendário: uma coluna para cada dia em que a barbearia abre. */
-export function montaCalendario(alvo, expediente, dias, celula) {
-  const abertos = Object.keys(expediente).map(Number).sort();
-  alvo.style.setProperty("--colunas", abertos.length);
-  const topo = abertos.map((d) => {
+/**
+ * Um mês do calendário, de domingo a sábado, com as setas e a lista dos meses abertos.
+ * `celula` desenha cada dia. As semanas que já passaram ficam de fora, para os horários não descerem à toa.
+ */
+export function montaCalendario({ hoje, ultimoMes, expediente }, mes, celula) {
+  const meses = [];
+  for (let m = hoje.slice(0, 7); m <= ultimoMes; m = somaMeses(m, 1)) meses.push(m);
+  if ($("mes").options[0]?.value !== meses[0]) {
+    $("mes").replaceChildren(...meses.map((m) => cria("option", { value: m }, maiuscula(nomeDoMes(m)))));
+  }
+  $("mes").value = mes;
+  for (const [id, passo] of [["mes-antes", -1], ["mes-depois", 1]]) {
+    const destino = somaMeses(mes, passo);
+    $(id).value = destino;
+    $(id).disabled = !meses.includes(destino);
+    $(id).setAttribute("aria-label", `Ver ${nomeDoMes(destino)}`);
+  }
+
+  const topo = DIAS.map((nome, d) => {
     const periodos = expediente[d];
     return cria("div", { class: "semana", "aria-hidden": "true" },
-      cria("b", {}, DIAS[d].slice(0, 3)),
-      `${horaCurta(periodos[0][0])}–${horaCurta(periodos[periodos.length - 1][1])}`);
+      cria("b", {}, nome.slice(0, 3)),
+      cria("small", {}, periodos ? `${horaCurta(periodos[0][0])}–${horaCurta(periodos[periodos.length - 1][1])}` : "fechado"));
   });
-  const celulas = dias.map((dia, i) => {
-    const data = dia.data;
-    const mudouMes = i === 0 || dias[i - 1].data.slice(0, 7) !== data.slice(0, 7);
-    const el = celula(dia, mudouMes ? mesCurto(data) : "");
-    el.style.gridColumn = abertos.indexOf(diaDaSemana(data)) + 1;
-    return el;
-  });
-  alvo.replaceChildren(...topo, ...celulas);
+  const domingo = somaDias(hoje, -diaDaSemana(hoje));
+  const inicio = domingo > `${mes}-01` ? domingo : `${mes}-01`;
+  const dias = [];
+  for (let data = inicio; data.startsWith(mes); data = somaDias(data, 1)) {
+    const numero = cria("b", {}, String(Number(data.slice(8))));
+    dias.push(data < hoje ? cria("div", { class: "dia parado", "aria-hidden": "true" }, numero) : celula(data, numero));
+  }
+  dias[0].style.gridColumnStart = diaDaSemana(inicio) + 1;
+  $("dias").replaceChildren(...topo, ...dias);
+  confereLargura();
+}
+
+/** Com a letra do celular muito grande, as palavras não cabem em sete colunas: ficam só os números, inteiros. */
+function confereLargura() {
+  const { classList, children } = $("dias");
+  classList.remove("so-numeros");
+  classList.toggle("so-numeros", [...children].some((c) => c.scrollWidth > c.clientWidth));
+}
+
+/** As setas e a lista guardam em `value` o mês que abrem. */
+export function aoMudarMes(acao) {
+  $("mes").addEventListener("change", () => acao($("mes").value));
+  for (const id of ["mes-antes", "mes-depois"]) $(id).addEventListener("click", () => acao($(id).value));
+  new ResizeObserver(confereLargura).observe($("mes").parentElement); // ao aparecer na tela e ao virar o celular
 }
 
 export function listaExpediente(expediente) {
-  return Object.keys(expediente).sort().flatMap((d) => [
-    cria("dt", {}, DIAS[d]),
-    cria("dd", {}, expediente[d].map(([a, b]) => `${horaCurta(a)} às ${horaCurta(b)}`).join(" e ")),
+  return DIAS.flatMap((nome, d) => [
+    cria("dt", {}, nome),
+    cria("dd", {}, expediente[d]?.map(([a, b]) => `${horaCurta(a)} às ${horaCurta(b)}`).join(" e ") ?? "fechado"),
   ]);
 }
 

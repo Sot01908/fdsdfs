@@ -85,6 +85,9 @@ button { cursor: pointer; touch-action: manipulation; }
   font-size: 18px;
 }
 .botao:disabled { opacity: .55; cursor: progress; }
+.seta { width: 44px; padding: 0; }
+.seta:disabled { cursor: default; }
+.seta svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .discreto { min-height: 44px; margin-left: -12px; padding: 0 12px; border: 0; background: none; color: var(--cinza); text-decoration: underline; }
 
 /* ---------- Conteúdo ---------- */
@@ -130,8 +133,11 @@ form.marcar { display: grid; gap: 36px; }
 .servico small { font-size: 14px; color: var(--cinza); }
 .servico span { min-width: 4.6em; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
 
-.calendario { display: grid; grid-template-columns: repeat(var(--colunas, 5), 1fr); gap: 6px; }
-.calendario .semana { padding-bottom: 4px; font-size: 13px; line-height: 1.3; text-align: center; color: var(--cinza); }
+.mes, .mes div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.mes { padding-bottom: 14px; }
+.mes select { min-height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--grafite); font-weight: 650; }
+.calendario { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; overflow-wrap: normal; }
+.calendario .semana { padding-bottom: 4px; line-height: 1.3; text-align: center; color: var(--cinza); }
 .calendario .semana b { display: block; font-size: 15px; color: var(--branco); }
 .dia, .hora {
   display: grid;
@@ -142,10 +148,24 @@ form.marcar { display: grid; gap: 36px; }
   font-variant-numeric: tabular-nums;
 }
 .dia { min-height: 54px; font-size: 19px; line-height: 1.1; }
-.dia small { display: block; font-size: 13px; font-weight: 500; }
 .dia b { font-weight: inherit; }
-.dia.parado { background: none; color: var(--apagado); }
-.dia input:disabled ~ b { font-weight: 450; text-decoration: line-through; }
+.dia.parado { background: none; color: var(--apagado); font-weight: 450; }
+/* São sete colunas: na tela estreita, a letra pequena também fica mais estreita, para "9h–18h30" caber. */
+.calendario small { display: block; font-size: 12px; font-weight: 500; font-stretch: 70%; }
+@media (max-width: 374px) {
+  .calendario { gap: 3px; }
+  .calendario small { font-stretch: 62%; }
+}
+@media (min-width: 1100px) {
+  .calendario { gap: 6px; }
+  .calendario small { font-size: 13px; font-stretch: 100%; }
+  .painel .calendario small { font-stretch: 78%; }
+}
+/* Letra do celular no máximo: ver confereLargura(), em comum.js. */
+.so-numeros small { display: none; }
+.so-numeros b { font-stretch: 62%; }
+.so-numeros .semana b { font-size: 12px; }
+.mes:has(+ .so-numeros) select { font-stretch: 75%; }
 
 .turno { display: grid; grid-template-columns: minmax(4.2em, max-content) 1fr; gap: 10px; }
 .turno + .turno { margin-top: 16px; }
@@ -239,8 +259,6 @@ dialog .robo.aberta { padding: 16px 0 0; }
 .agenda h1 { padding-bottom: 4px; }
 #sem-internet:not(:empty) { margin-top: 8px; font-weight: 650; }
 .agenda header .botao { background: rgb(0 0 0 / .3); } /* o clareado não destaca no vermelho */
-.seta { width: 44px; padding: 0; }
-.seta svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .avisar { padding: 16px 16px 0; background: rgb(255 255 255 / .1); }
 .avisar h2 { padding: 0; font-size: 18px; }
 .agenda .avisar .lista { padding: 0; }
@@ -252,8 +270,6 @@ dialog .robo.aberta { padding: 16px 0 0; }
 .agenda .lista .botao { padding-inline: 12px; }
 .agenda .erro { padding: 0 16px 16px; }
 .painel .hoje { box-shadow: inset 0 0 0 2px var(--cinza); }
-.painel .dia small { font-stretch: 80%; }
-.painel .dia i { font-size: 13px; font-style: normal; font-weight: 500; }
 .dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 340px) { .dupla { grid-template-columns: 1fr; } }
 .lista .relogio { flex: 0 0 auto; min-width: 2.8em; font-size: 20px; font-weight: 750; }

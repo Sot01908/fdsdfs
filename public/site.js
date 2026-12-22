@@ -1,13 +1,15 @@
 import {
-  $, api, aplicaMascara, botaoDe, cria, dataLonga, diaEMes, horas, leCliente, listaExpediente, mascara, montaCalendario, ocupado,
-  protecao, vespera,
+  $, aoMudarMes, api, aplicaMascara, botaoDe, cria, dataLonga, diaEMes, horas, leCliente, listaExpediente, mascara, montaCalendario,
+  nomeDoMes, ocupado, protecao, vespera,
 } from "./comum.js";
+import { estaFechado, horariosLivres, somaDias } from "./horarios.js";
 import { chaveDoNome } from "./nomes.js";
 
 const reais = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const duracao = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}`);
 
 let agenda;
+let mes = null; // o que está à vista no calendário
 const escolha = { servico: null, data: null, hora: null };
 const roboMarcar = protecao($("robo-marcar"), "marcar");
 const roboMeus = protecao($("robo-meus"), "meus");
@@ -43,7 +45,24 @@ function preencheDados({ nome, telefone, convite = false }) {
 // ---------- Escolhas ----------
 
 const servicoAtual = () => agenda.servicos.find((s) => s.id === escolha.servico);
-const livresEm = (dia) => dia.livres[escolha.servico];
+const livresEm = (data, minutos = servicoAtual().minutos) =>
+  horariosLivres(agenda, data, minutos, [...agenda.ocupados, ...agenda.bloqueios], agenda.aPartirDe);
+
+/** O primeiro dia com vaga entre dois meses, ou null. */
+function primeiroDia(de, ate, minutos) {
+  for (let data = `${de}-01`; data.slice(0, 7) <= ate; data = somaDias(data, 1)) {
+    if (livresEm(data, minutos).length) return data;
+  }
+  return null;
+}
+
+const esteMes = () => agenda.hoje.slice(0, 7);
+
+function escolheDia(data) {
+  if (data !== escolha.data) escolha.hora = null;
+  escolha.data = data;
+  if (data) mes = data.slice(0, 7);
+}
 
 function opcao(classe, nome, valor, marcado, rotulo, aoEscolher, ...conteudo) {
   return cria("label", { class: `opcao ${classe}` },
@@ -54,46 +73,62 @@ function opcao(classe, nome, valor, marcado, rotulo, aoEscolher, ...conteudo) {
 function mostraServicos() {
   $("servicos").replaceChildren(...agenda.servicos.map((s) =>
     opcao("servico", "servico", s.id, s.id === escolha.servico, `${s.nome}, ${duracao(s.minutos)}, ${reais(s.preco)}`,
-      () => { escolha.servico = s.id; ajustaDia(); mostraDias(); mostraHoras(); },
+      () => { escolha.servico = s.id; ajustaDia(agenda.ultimoMes); mostraDias(); mostraHoras(); },
       cria("b", {}, s.nome), cria("small", {}, duracao(s.minutos)), cria("span", {}, reais(s.preco)))));
 }
 
-/** Mantém o dia escolhido se ele ainda serve; senão vai para o primeiro com vaga. */
-function ajustaDia() {
-  const dia = agenda.dias.find((d) => d.data === escolha.data);
-  if (!dia || !livresEm(dia).length) escolha.data = agenda.dias.find((d) => livresEm(d).length)?.data ?? null;
+/** Mantém o dia escolhido se ele ainda serve; senão vai para o primeiro com vaga, do mês à vista até `ate`. */
+function ajustaDia(ate) {
+  if (!escolha.data || !livresEm(escolha.data).length) escolheDia(primeiroDia(mes, ate));
 }
 
 function mostraDias() {
-  montaCalendario($("dias"), agenda.expediente, agenda.dias, (dia, mes) => {
-    const vago = livresEm(dia).length > 0;
-    const estado = vago ? "" : dia.fechado ? ", fechado" : ", sem horário";
-    const el = opcao(vago ? "dia" : "dia parado", "dia", dia.data, dia.data === escolha.data, dataLonga(dia.data) + estado,
-      () => { escolha.data = dia.data; escolha.hora = null; mostraHoras(); },
-      cria("b", {}, String(Number(dia.data.slice(8)))));
-    if (mes) el.append(cria("small", {}, mes));
+  montaCalendario(agenda, mes, (data, numero) => {
+    const vago = livresEm(data).length > 0;
+    const estado = vago ? "" : estaFechado(agenda, data) ? "fechado" : "sem vaga";
+    const el = opcao(vago ? "dia" : "dia parado", "dia", data, data === escolha.data, dataLonga(data) + (estado && `, ${estado}`),
+      () => { escolheDia(data); mostraHoras(); }, numero);
+    if (estado) el.append(cria("small", {}, estado));
     el.querySelector("input").disabled = !vago;
     return el;
   });
 }
 
+/** Ao trocar de mês, já escolhe um dia dele: os horários na tela são sempre do mês à vista. */
+aoMudarMes((novo) => {
+  mes = novo;
+  escolheDia(primeiroDia(mes, mes));
+  mostraDias();
+  mostraHoras();
+});
+
 const TURNOS = [["Manhã", "00:00", "12:59"], ["Tarde", "13:00", "17:59"], ["Noite", "18:00", "23:59"]];
 
 function mostraHoras() {
-  const dia = agenda.dias.find((d) => d.data === escolha.data);
-  const vagas = dia ? livresEm(dia) : [];
+  const vagas = escolha.data ? livresEm(escolha.data) : [];
   if (!vagas.includes(escolha.hora)) escolha.hora = null;
 
-  $("titulo-horas").textContent = dia ? `Horários de ${dataLonga(dia.data)}` : "Horários";
-  $("horas").replaceChildren(...(dia
+  $("titulo-horas").textContent = escolha.data ? `Horários de ${dataLonga(escolha.data)}` : "Horários";
+  $("horas").replaceChildren(...(escolha.data
     ? TURNOS.map(([nome, de, ate]) => [nome, vagas.filter((h) => h >= de && h <= ate)])
       .filter(([, lista]) => lista.length)
       .map(([nome, lista]) => cria("div", { class: "turno" },
         cria("p", {}, nome),
         cria("div", {}, ...lista.map((h) =>
           opcao("hora", "hora", h, h === escolha.hora, `${h}, ${nome.toLowerCase()}`, () => { escolha.hora = h; mostraResumo(); }, h)))))
-    : [cria("p", {}, "Não há horário livre para esse serviço nas próximas semanas. Tente outro serviço.")]));
+    : semVaga()));
   mostraResumo();
+}
+
+/** O mês à vista não tem horário: leva para o dia mais próximo que tem. */
+function semVaga() {
+  const perto = primeiroDia(mes, agenda.ultimoMes) ?? primeiroDia(esteMes(), agenda.ultimoMes);
+  if (!perto) return [cria("p", {}, "Não há horário livre para esse serviço. Tente outro serviço.")];
+  const vai = () => { escolheDia(perto); mostraDias(); mostraHoras(); };
+  return [
+    cria("p", {}, `Não há horário livre para esse serviço em ${nomeDoMes(mes)}.`),
+    cria("button", { class: "botao", type: "button", onclick: vai }, `Ver ${diaEMes(perto)}`),
+  ];
 }
 
 function mostraResumo() {
@@ -114,8 +149,11 @@ function mostraWhatsApp() {
   $("zap-convite").lastElementChild.textContent = `Quero um lembrete no WhatsApp para cortar de novo em ${zap.convite} dias`;
 }
 
+const DIAS_DO_AVISO = 35; // um fechamento distante só aparece no calendário
+
 function mostraAvisos() {
-  const textos = agenda.avisos.map((a) => {
+  const avisos = agenda.bloqueios.filter((b) => b.motivo && b.inicio < somaDias(agenda.hoje, DIAS_DO_AVISO));
+  const textos = avisos.map((a) => {
     const de = a.inicio.slice(0, 10);
     const diaInteiro = a.inicio.endsWith("00:00") && a.fim.endsWith("00:00");
     if (!diaInteiro) return `${a.motivo}: fechado em ${diaEMes(de)}, das ${a.inicio.slice(11)} às ${a.fim.slice(11)}.`;
@@ -123,8 +161,8 @@ function mostraAvisos() {
     return `${a.motivo}: fechado ${de === ate ? `em ${diaEMes(de)}` : `de ${diaEMes(de)} a ${diaEMes(ate)}`}.`;
   });
   // Se ainda há vaga antes de fechar, o calendário já abre nela.
-  const primeira = agenda.dias.find((d) => Object.values(d.livres).some((l) => l.length))?.data;
-  if (agenda.avisos.some((a) => a.inicio < primeira)) textos.push(`Já dá para marcar a partir de ${diaEMes(primeira)}.`);
+  const primeira = primeiroDia(esteMes(), agenda.ultimoMes, Math.min(...agenda.servicos.map((s) => s.minutos)));
+  if (avisos.some((a) => a.inicio < primeira)) textos.push(`Já dá para marcar a partir de ${diaEMes(primeira)}.`);
   $("aviso").textContent = textos.join(" ");
   $("aviso").hidden = !textos.length || !$("pronto").hidden; // com o comprovante na tela, "fechado" confundiria
 }
@@ -132,7 +170,11 @@ function mostraAvisos() {
 async function carrega() {
   agenda = await api("agenda");
   escolha.servico ??= agenda.servicos[0].id;
-  ajustaDia();
+  if (mes >= esteMes()) ajustaDia(mes); // quem volta para a página continua no mês que estava vendo
+  else {
+    mes = esteMes();
+    ajustaDia(agenda.ultimoMes);
+  }
   mostraAvisos();
   mostraWhatsApp();
   mostraServicos();

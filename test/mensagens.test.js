@@ -222,6 +222,12 @@ test("quem marca recebe a confirmação na hora", async () => {
   assert.equal(meta.enviadas.length, 1, "não repete");
 });
 
+test("marcado para o ano que vem, a mensagem diz o ano", async () => {
+  await ligado();
+  assert.equal((await marca(JOAO, { data: "2028-01-04" })).status, 201);
+  assert.match(meta.enviadas[0].texto, /\*Terça-feira, 4 de janeiro de 2028, às 14:30\*/);
+});
+
 test("não manda para quem não viu o aviso nem para telefone fixo", async () => {
   await ligado();
   assert.equal((await marca(JOAO, { whatsapp: undefined })).whatsapp, false);

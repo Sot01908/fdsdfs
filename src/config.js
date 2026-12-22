@@ -30,7 +30,7 @@ export const config = {
   passo: 35,
 
   antecedencia: 60, // minutos entre marcar e ser atendido
-  diasAFrente: 35, // até quantos dias à frente dá para marcar
+  mesesAFrente: 12, // até quantos meses à frente dá para marcar: 12 vai até o fim deste mesmo mês, no ano que vem
   maxPorTelefone: 3, // horários futuros por telefone
 
   // Mensagens automáticas no WhatsApp. Só saem depois de ligadas no painel (veja o README).

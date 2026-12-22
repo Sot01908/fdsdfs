@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { config } from "../src/config.js";
-import { dataValida, diasDeTrabalho, horariosLivres, limpaNome, limpaTelefone } from "../src/agenda.js";
+import { dataValida, limpaNome, limpaTelefone, ultimoMes } from "../src/agenda.js";
+import { dataPorExtenso, diaDaSemana, estaFechado, horariosLivres, somaDias, somaMeses } from "../public/horarios.js";
 import { chaveDoNome, comoChamar } from "../public/nomes.js";
 
 const TERCA = "2027-01-12";
@@ -46,9 +47,37 @@ test("não oferece horário que já passou", () => {
   assert.equal(livres(TERCA, 35, [], `${TERCA} 16:20`)[0], "16:50");
 });
 
-test("abre só de terça a sábado", () => {
-  const semana = new Set(diasDeTrabalho(config, "2027-01-10").map((d) => new Date(`${d}T00:00Z`).getUTCDay()));
-  assert.deepEqual([...semana].sort(), [2, 3, 4, 5, 6]);
+test("abre de terça a sábado, o ano inteiro, e domingo e segunda aparecem fechados", () => {
+  const fechados = new Set();
+  for (let data = "2027-01-01"; data <= "2027-12-31"; data = somaDias(data, 1)) {
+    const fechado = estaFechado({ ...config, bloqueios: [] }, data);
+    assert.equal(fechado, livres(data, 35).length === 0, data);
+    if (fechado) fechados.add(diaDaSemana(data));
+  }
+  assert.deepEqual([...fechados].sort(), [0, 1]);
+});
+
+test("folga e férias aparecem como dia fechado, e meio dia fechado não", () => {
+  const fechado = (inicio, fim) => estaFechado({ ...config, bloqueios: [{ inicio, fim }] }, TERCA);
+  assert.ok(fechado(`${TERCA} 00:00`, "2027-01-13 00:00"));
+  assert.ok(fechado("2027-01-05 00:00", "2027-01-20 00:00"));
+  assert.ok(fechado(`${TERCA} 09:00`, `${TERCA} 18:30`), "fechou o expediente todo, sem marcar dia inteiro");
+  assert.ok(!fechado(`${TERCA} 09:00`, `${TERCA} 18:00`));
+  assert.ok(!fechado("2027-01-13 00:00", "2027-01-14 00:00"), "o dia seguinte não fecha este");
+});
+
+test("a agenda vai deste mês até o mesmo mês do ano que vem", () => {
+  assert.equal(ultimoMes(config, "2026-12-22"), "2027-12", "em dezembro, o ano que vem inteiro");
+  assert.equal(ultimoMes(config, "2027-01-31"), "2028-01");
+  assert.equal(somaMeses("2027-01", -1), "2026-12");
+  assert.equal(somaDias("2028-02-28", 1), "2028-02-29", "ano bissexto");
+});
+
+test("a data por extenso só traz o ano quando não é o atual", () => {
+  assert.equal(dataPorExtenso("2026-12-23", "2026"), "quarta-feira, 23 de dezembro");
+  assert.equal(dataPorExtenso("2027-12-23", "2026"), "quinta-feira, 23 de dezembro de 2027");
+  assert.equal(dataPorExtenso("2027-12-01 09:00", "2027"), "quarta-feira, 1º de dezembro");
+  assert.equal(dataPorExtenso("2027-12-21", "2027"), "terça-feira, 21 de dezembro");
 });
 
 test("telefone aceita formatos comuns e recusa lixo", () => {

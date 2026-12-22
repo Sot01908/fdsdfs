@@ -1,43 +1,57 @@
 import {
-  $, api, aplicaMascara, botaoDe, cria, dataLonga, diaEMes, horas, mascara, montaCalendario, ocupado, protecao, textoPuro, vespera,
+  $, aoMudarMes, api, aplicaMascara, botaoDe, cria, dataLonga, diaEMes, horas, mascara, montaCalendario, ocupado, protecao, textoPuro,
+  vespera,
 } from "./comum.js";
+import { anoSeOutro, diaDaSemana, estaFechado, horariosLivres, somaDias } from "./horarios.js";
 import { comoChamar } from "./nomes.js";
 
 const robo = protecao($("robo"), "painel");
 let agenda;
 let desenhado = "";
 let dia = null;
+let mes = null; // o que está à vista no calendário
 
 const hora = (quando) => quando.slice(11);
 const ehInteiro = (b) => b.inicio.endsWith("00:00") && b.fim.endsWith("00:00");
 const doDia = (lista, data) => lista.filter((x) => x.inicio < `${data} 24:00` && x.fim > `${data} 00:00`);
 
+/** Domingo e segunda só contam se ela tiver marcado alguém. */
+const trabalha = (data) => Boolean(agenda.expediente[diaDaSemana(data)] || doDia(agenda.agendamentos, data).length);
+
+/** O dia de trabalho antes (-1) ou depois (1) desse, ou null se a agenda acaba. */
+function vizinho(data, passo) {
+  do data = somaDias(data, passo); while (data >= agenda.hoje && data.slice(0, 7) <= agenda.ultimoMes && !trabalha(data));
+  return data >= agenda.hoje && data.slice(0, 7) <= agenda.ultimoMes ? data : null;
+}
+
 function mostraDias() {
-  montaCalendario($("dias"), agenda.expediente, agenda.dias.map((data) => ({ data })), ({ data }, mes) => {
+  montaCalendario(agenda, mes, (data, numero) => {
     const total = doDia(agenda.agendamentos, data).length;
-    const fechado = agenda.bloqueios.some((b) => b.inicio <= `${data} 00:00` && b.fim > `${data} 24:00`);
-    const clientes = total === 1 ? "1 cliente" : total ? `${total} clientes` : "";
-    const texto = clientes || (fechado ? "fechado" : "livre");
-    const estado = `${data === agenda.hoje ? "hoje" : ""} ${fechado ? "parado" : ""}`;
+    const texto = total === 1 ? "1 cliente" : total ? `${total} clientes` : estaFechado(agenda, data) ? "fechado" : "livre";
+    const estado = `${data === agenda.hoje ? "hoje" : ""} ${texto === "fechado" ? "parado" : ""}`;
     return cria("label", { class: `opcao dia ${estado}` },
       cria("input", {
         type: "radio", name: "dia", value: data, checked: data === dia, "aria-label": `${dataLonga(data)}, ${texto}`,
         onchange: () => escolheDia(data),
       }),
-      cria("b", {}, String(Number(data.slice(8))), ...(mes ? [cria("i", {}, ` ${mes}`)] : [])),
+      numero,
       cria("small", {}, texto));
   });
 }
+
+aoMudarMes((novo) => { mes = novo; mostraDias(); });
 
 function mostraDia() {
   const clientes = doDia(agenda.agendamentos, dia);
   const bloqueios = doDia(agenda.bloqueios, dia);
   const atendidos = clientes.filter(jaSaiu).length;
   $("titulo-dia").textContent = `${dia === agenda.hoje ? "Hoje, " : ""}${dataLonga(dia)}`;
-  $("contagem").textContent = (clientes.length > 1 ? `${clientes.length} clientes marcados` : `${clientes.length || "Nenhum"} cliente marcado`)
-    + (atendidos ? `, ${atendidos} já ${atendidos === 1 ? "atendido" : "atendidos"}` : "");
-  $("dia-antes").disabled = dia === agenda.dias[0];
-  $("dia-depois").disabled = dia === agenda.dias[agenda.dias.length - 1];
+  $("contagem").textContent = trabalha(dia)
+    ? (clientes.length > 1 ? `${clientes.length} clientes marcados` : `${clientes.length || "Nenhum"} cliente marcado`)
+      + (atendidos ? `, ${atendidos} já ${atendidos === 1 ? "atendido" : "atendidos"}` : "")
+    : "Dia sem atendimento";
+  $("dia-antes").disabled = !vizinho(dia, -1);
+  $("dia-depois").disabled = !vizinho(dia, 1);
   const ordem = (a) => (jaSaiu(a) ? "depois " : "antes ") + a.inicio; // o próximo cliente vem primeiro, e quem já foi atendido, no fim
   $("lista").replaceChildren(
     ...[...bloqueios.map((b) => [ordem(b), itemBloqueio(b)]), ...clientes.map((a) => [ordem(a), itemCliente(a)])]
@@ -55,8 +69,9 @@ function escolheDia(data) {
 }
 
 const andaDia = (passo) => () => {
-  escolheDia(agenda.dias[agenda.dias.indexOf(dia) + passo]);
-  document.querySelector(`#dias input[value="${dia}"]`).checked = true;
+  escolheDia(vizinho(dia, passo));
+  mes = dia.slice(0, 7);
+  mostraDias();
 };
 $("dia-antes").addEventListener("click", andaDia(-1));
 $("dia-depois").addEventListener("click", andaDia(1));
@@ -112,7 +127,7 @@ function itemBloqueio(b) {
 }
 
 /** O que muda a tela. A hora fica de fora: senão, a cada minuto a tela se refaria e fecharia uma pergunta aberta. */
-const resumoDaTela = ({ agora, livres, ...resto }) =>
+const resumoDaTela = ({ agora, ...resto }) =>
   JSON.stringify([resto, resto.agendamentos.filter((a) => a.inicio <= agora).length, resto.agendamentos.filter((a) => a.fim <= agora).length]);
 
 async function carrega() {
@@ -121,8 +136,9 @@ async function carrega() {
   const resumo = resumoDaTela(agenda);
   if (resumo === desenhado) return;
   desenhado = resumo;
-  if (agenda.dias.includes(dia)) mostraDia();
-  else escolheDia(agenda.dias[0]);
+  if (dia >= agenda.hoje) mostraDia();
+  else escolheDia(vizinho(vespera(agenda.hoje), 1)); // hoje, ou o próximo dia de trabalho
+  if (!mes || mes < agenda.hoje.slice(0, 7)) mes = dia.slice(0, 7); // ao abrir, e se o mês à vista já passou
   mostraDias();
   mostraFechamentos();
   mostraAvisar();
@@ -147,7 +163,8 @@ function abreNovo() {
 function mostraLivres() {
   const campo = $("novo-hora");
   const antes = campo.value;
-  const livres = agenda.livres[dia][$("novo-servico").value];
+  const { minutos } = agenda.servicos.find((s) => s.id === $("novo-servico").value);
+  const livres = horariosLivres(agenda, dia, minutos, [...agenda.agendamentos, ...agenda.bloqueios], agenda.agora);
   campo.replaceChildren(...livres.map((h) => cria("option", { value: h }, h)), cria("option", { value: OUTRO }, "Outra hora"));
   if (antes === OUTRO || livres.includes(antes)) campo.value = antes;
   mostraOutra();
@@ -294,15 +311,13 @@ $("sair").addEventListener("click", async () => {
 
 // ---------- Fechar a agenda ----------
 
-const anoSeOutro = (data) => (data.slice(0, 4) === agenda.hoje.slice(0, 4) ? "" : ` de ${data.slice(0, 4)}`);
-
-/** Os fechamentos distantes não aparecem no calendário, que só vai até onde dá para marcar. */
+/** Tudo o que está fechado daqui para a frente, para não precisar procurar mês por mês. */
 function mostraFechamentos() {
   $("fechamentos").hidden = !agenda.bloqueios.length;
   $("fechamentos-lista").replaceChildren(...agenda.bloqueios.map((b) => {
     const [de, ate] = [b.inicio.slice(0, 10), ehInteiro(b) ? vespera(b.fim) : b.fim.slice(0, 10)];
-    const quando = !ehInteiro(b) ? `${dataLonga(de)}${anoSeOutro(de)}, das ${hora(b.inicio)} às ${hora(b.fim)}`
-      : de === ate ? `${dataLonga(de)}${anoSeOutro(de)}`
+    const quando = !ehInteiro(b) ? `${dataLonga(de)}, das ${hora(b.inicio)} às ${hora(b.fim)}`
+      : de === ate ? dataLonga(de)
       : `${diaEMes(de)}${de.slice(0, 4) === ate.slice(0, 4) ? "" : anoSeOutro(de)} a ${diaEMes(ate)}${anoSeOutro(ate)}`;
     return cria("li", {},
       cria("div", { class: "texto" }, cria("b", {}, quando), b.motivo || "Sem motivo"),

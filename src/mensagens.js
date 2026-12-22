@@ -3,8 +3,9 @@
 //   lembrete:    algumas horas antes do horário
 //   convite:     alguns dias depois do último corte, só para quem pediu
 import { config } from "./config.js";
-import { agora, somaDias } from "./agenda.js";
+import { agora } from "./agenda.js";
 import { ativaNumero, confereModelos, envia, impedimento } from "./whatsapp.js";
+import { dataPorExtenso, somaDias } from "../public/horarios.js";
 import { comoChamar, maiuscula } from "../public/nomes.js";
 
 const { lembrete: HORAS, convite: DIAS, horaDoConvite } = config.whatsapp;
@@ -84,11 +85,9 @@ export const paraConvites = (db, telefones) =>
 
 // ---------- Envio ----------
 
-const diaPorExtenso = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
-
 const valores = ({ nome, inicio, servico }) => ({
   nome: comoChamar(nome),
-  dia: maiuscula(diaPorExtenso.format(new Date(`${inicio.slice(0, 10)}T00:00:00Z`))),
+  dia: maiuscula(dataPorExtenso(inicio, hoje().slice(0, 4))),
   hora: inicio.slice(11),
   servico,
 });
