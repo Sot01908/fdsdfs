@@ -36,8 +36,10 @@ const formato = (opcoes) => {
   const f = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", ...opcoes });
   return (data) => f.format(new Date(`${data.slice(0, 10)}T00:00:00Z`));
 };
-export const dataLonga = formato({ weekday: "long", day: "numeric", month: "long" });
-export const diaEMes = formato({ day: "numeric", month: "long" });
+/** Troca espaço e hífen por versões que não quebram, para "8 de janeiro" e "sexta-feira" ficarem inteiros na linha. */
+const semQuebra = (f) => (data) => f(data).replaceAll(" de ", "\u00a0de\u00a0").replace("-", "\u2011");
+export const dataLonga = semQuebra(formato({ weekday: "long", day: "numeric", month: "long" }));
+export const diaEMes = semQuebra(formato({ day: "numeric", month: "long" }));
 export const mesCurto = (data) => formato({ month: "short" })(data).replace(".", "");
 export const diaDaSemana = (data) => new Date(`${data}T00:00:00Z`).getUTCDay();
 export const vespera = (data) => new Date(Date.parse(`${data.slice(0, 10)}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
@@ -113,14 +115,19 @@ export function leCliente(campoNome, campoTelefone, erro) {
 /** Desliga o botão enquanto a ação roda, para um toque duplo não enviar duas vezes. */
 export async function ocupado(botao, acao) {
   const rotulo = botao.textContent;
+  botao.style.minWidth = `${botao.offsetWidth}px`; // o botão não encolhe quando o texto muda
   const demora = setTimeout(() => { botao.textContent = "Aguarde…"; }, 400);
   botao.disabled = true;
   try { return await acao(); } finally {
     clearTimeout(demora);
     botao.textContent = rotulo;
+    botao.style.minWidth = "";
     botao.disabled = false;
   }
 }
+
+// O iPhone só mostra o botão afundando ao toque se a página escutar o toque.
+document.addEventListener("touchstart", () => {}, { passive: true });
 
 // ---------- Proteção contra robôs (Cloudflare Turnstile) ----------
 
@@ -158,7 +165,7 @@ export function protecao(lugar, acao) {
       action: acao,
       appearance: "interaction-only",
       size: lugar.clientWidth < 300 ? "compact" : "flexible",
-      theme: "light",
+      theme: "dark",
       language: "pt-br",
       "response-field": false,
       callback: () => { falhou = false; },

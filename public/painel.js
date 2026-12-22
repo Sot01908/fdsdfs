@@ -62,7 +62,7 @@ function itemCliente(a) {
     cria("span", { class: "relogio" }, a.inicio.slice(11)),
     cria("div", { class: "texto" },
       cria("b", {}, a.nome),
-      `${a.servico}, até ${a.fim.slice(11)}`, cria("br"),
+      `${a.servico}, até\u00a0${a.fim.slice(11)}`, cria("br"),
       cria("a", { href: `https://wa.me/55${a.telefone}`, target: "_blank", rel: "noreferrer", "aria-label": `Chamar ${a.nome} no WhatsApp, ${telefone}` }, telefone)),
     botaoComPergunta("Cancelar", "Sim, cancelar", () => api("painel/cancelar", { id: a.id })));
 }

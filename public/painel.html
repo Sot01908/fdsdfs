@@ -6,7 +6,9 @@
   <title>Agenda da Daiane</title>
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0a0a0a">
+  <meta name="color-scheme" content="dark">
   <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="modulepreload" href="/comum.js">
   <link rel="stylesheet" href="/estilo.css">
   <script type="module" src="/painel.js"></script>
 </head>
@@ -18,7 +20,7 @@
 
   <main class="painel senha" id="entrada" hidden>
     <form id="entrar">
-      <h2>Agenda da Daiane</h2>
+      <h1>Agenda da Daiane</h1>
       <label class="campo">Senha
         <input id="senha" type="password" autocomplete="current-password" required>
       </label>
@@ -37,8 +39,10 @@
     </fieldset>
 
     <section class="agenda" aria-live="polite">
-      <h2 id="titulo-dia"></h2>
-      <p class="apoio" id="contagem"></p>
+      <header>
+        <h1 id="titulo-dia"></h1>
+        <p id="contagem"></p>
+      </header>
       <ul class="lista" id="lista"></ul>
       <p class="erro" id="erro" role="alert"></p>
     </section>
@@ -59,7 +63,7 @@
       </label>
       <p class="erro" id="bloquear-erro" role="alert"></p>
       <p id="bloquear-ok" role="status"></p>
-      <button class="botao">Fechar a agenda</button>
+      <button class="botao forte">Fechar a agenda</button>
     </form>
   </main>
 </body>

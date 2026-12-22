@@ -82,7 +82,7 @@ function mostraHoras() {
     ? TURNOS.map(([nome, de, ate]) => [nome, horas.filter((h) => h >= de && h <= ate)])
       .filter(([, lista]) => lista.length)
       .map(([nome, lista]) => cria("div", { class: "turno" },
-        cria("h3", {}, nome),
+        cria("p", {}, nome),
         cria("div", {}, ...lista.map((h) =>
           opcao("hora", "hora", h, h === escolha.hora, `${h}, ${nome.toLowerCase()}`, () => { escolha.hora = h; mostraResumo(); }, h)))))
     : [cria("p", {}, "Não há horário livre para esse serviço nas próximas semanas. Tente outro serviço.")]));
@@ -92,7 +92,7 @@ function mostraHoras() {
 function mostraResumo() {
   $("erro").textContent = "";
   $("resumo").textContent = escolha.hora
-    ? `${servicoAtual().nome}, ${dataLonga(escolha.data)}, às ${escolha.hora}. ${reais(servicoAtual().preco)}`
+    ? `${servicoAtual().nome}, ${dataLonga(escolha.data)}, às\u00a0${escolha.hora}. ${reais(servicoAtual().preco)}`
     : "";
 }
 
@@ -209,7 +209,7 @@ function mostraLista(quem) {
 
 function itemMarcado(a, quem) {
   const item = cria("li");
-  const texto = cria("div", { class: "texto" }, cria("b", {}, `${dataLonga(a.inicio)}, às ${a.inicio.slice(11)}`), a.servico);
+  const texto = cria("div", { class: "texto" }, cria("b", {}, `${dataLonga(a.inicio)}, às\u00a0${a.inicio.slice(11)}`), a.servico);
   const pede = cria("button", { class: "botao", type: "button", onclick: () => pergunta() }, "Cancelar");
   const pergunta = () => {
     const sim = cria("button", { class: "botao", type: "button" }, "Sim, cancelar");

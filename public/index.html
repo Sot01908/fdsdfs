@@ -6,6 +6,7 @@
   <title>Brooklyn Barbearia: marque seu horário</title>
   <meta name="description" content="Marque corte, barba, sobrancelha, luzes ou platinado com a Daiane, na Brooklyn Barbearia.">
   <meta name="theme-color" content="#0a0a0a">
+  <meta name="color-scheme" content="dark">
   <!-- Prévia do link no WhatsApp. Se o endereço do site mudar, troque aqui também. -->
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://agenda.brooklynbarbearia.workers.dev/">
@@ -15,20 +16,20 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <link rel="icon" href="/icone.svg" type="image/svg+xml">
-  <link rel="preload" href="/fontes/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fontes/archivo-2.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- Pede a agenda junto com a página: na internet lenta, os horários aparecem cerca de 1 segundo antes. -->
+  <link rel="modulepreload" href="/comum.js">
+  <link rel="preload" href="/api/agenda" as="fetch" crossorigin>
   <link rel="stylesheet" href="/estilo.css">
   <script type="module" src="/site.js"></script>
 </head>
 <body class="site">
   <header class="cartaz">
-    <div class="topo">
-      <h1><img class="logo" src="/logo.svg" alt="Brooklyn Barbearia" width="3725" height="1705"></h1>
-      <div class="chamada">
-        <p>Marque seu horário com a Daiane.</p>
-        <button class="botao" id="abrir-meus" type="button">Meus horários</button>
-      </div>
+    <h1><img class="logo" src="/logo.svg" alt="Brooklyn Barbearia" width="3725" height="1705"></h1>
+    <div class="chamada">
+      <p>Marque seu horário com a Daiane.</p>
+      <button class="botao" id="abrir-meus" type="button">Meus horários</button>
     </div>
-    <img class="ponte" src="/ponte.svg" alt="" width="1000" height="680">
   </header>
 
   <main class="conteudo">
@@ -43,7 +44,7 @@
     <form class="marcar" id="marcar" novalidate hidden>
       <fieldset>
         <legend>Escolha o serviço</legend>
-        <div id="servicos"></div>
+        <div class="servicos" id="servicos"></div>
       </fieldset>
       <fieldset>
         <legend>Escolha o dia</legend>
