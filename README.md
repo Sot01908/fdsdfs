@@ -11,16 +11,24 @@ Está tudo em [`src/config.js`](src/config.js). Depois de mudar, publique de nov
 
 Para férias e folgas não precisa mexer no código: a Daiane faz pelo painel.
 
-## Publicar (grátis, no Cloudflare)
+## No ar
 
-1. Crie uma conta em [dash.cloudflare.com](https://dash.cloudflare.com).
-2. Em **Workers & Pages**, crie um projeto importando este repositório do GitHub. O nome do projeto precisa ser `brooklyn-barbearia`, igual ao do arquivo `wrangler.jsonc`.
-3. Publique. O banco de dados é criado sozinho.
-4. No projeto, abra **Settings → Variables and Secrets** e adicione um **Secret** chamado `SENHA_PAINEL` com a senha da Daiane (8 ou mais caracteres). Sem ela, o painel fica fechado.
+O site está em **https://agenda.brooklynbarbearia.workers.dev** e o painel da Daiane em **/painel**, no plano grátis do Cloudflare.
 
-O endereço fica parecido com `brooklyn-barbearia.sua-conta.workers.dev`. Dá para usar um domínio próprio depois.
+### Senha do painel
 
-Se preferir o terminal:
+Sem ela, o painel fica fechado. Para criar ou trocar:
+
+1. Em [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages), abra **agenda** e vá em **Settings**.
+2. Em **Variables and Secrets**, clique em **Add**.
+3. Escolha o tipo **Secret**, com o nome `SENHA_PAINEL` e a senha da Daiane no valor (8 ou mais caracteres).
+4. Clique em **Deploy**.
+
+### Publicar mudanças
+
+Para publicar sozinho a cada envio ao GitHub: em **agenda → Settings → Builds**, clique em **Connect** e escolha este repositório.
+
+Ou pelo terminal:
 
 ```bash
 npx wrangler login
@@ -28,10 +36,6 @@ npx wrangler login
 
 ```bash
 npm run deploy
-```
-
-```bash
-npx wrangler secret put SENHA_PAINEL
 ```
 
 ## Rodar no seu computador
