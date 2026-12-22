@@ -1,5 +1,5 @@
 import {
-  $, api, aplicaMascara, cria, dataLonga, diaEMes, leCliente, listaExpediente, mascara, montaCalendario, ocupado, vespera,
+  $, api, aplicaMascara, cria, dataLonga, diaEMes, leCliente, listaExpediente, mascara, montaCalendario, ocupado, protecao, vespera,
 } from "./comum.js";
 
 const reais = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -7,6 +7,8 @@ const duracao = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${m
 
 let agenda;
 const escolha = { servico: null, data: null, hora: null };
+const roboMarcar = protecao($("robo-marcar"), "marcar");
+const roboMeus = protecao($("robo-meus"), "meus");
 
 // ---------- Cliente lembrado neste aparelho ----------
 
@@ -148,7 +150,7 @@ $("marcar").addEventListener("submit", async (e) => {
 
   await ocupado($("confirmar"), async () => {
     try {
-      const { agendamento, cliente: salvo } = await api("marcar", { ...quem, ...escolha });
+      const { agendamento, cliente: salvo } = await roboMarcar.envia("marcar", { ...quem, ...escolha });
       cliente.guarda(salvo);
       $("pronto-hora").textContent = agendamento.inicio.slice(11);
       $("pronto-data").textContent = dataLonga(agendamento.inicio);
@@ -167,6 +169,10 @@ $("marcar").addEventListener("submit", async (e) => {
   });
 });
 
+// Já vai conferindo que é gente enquanto a pessoa escolhe, para ela não esperar no fim.
+for (const quando of ["change", "focusin"]) $("marcar").addEventListener(quando, roboMarcar.prepara);
+$("meus").addEventListener("focusin", roboMeus.prepara);
+
 $("marcar-outro").addEventListener("click", () => {
   $("pronto").hidden = true;
   $("marcar").hidden = false;
@@ -175,22 +181,30 @@ $("marcar-outro").addEventListener("click", () => {
 
 // ---------- Meus horários ----------
 
-async function mostraMeus() {
+let meus = [];
+
+/** Sem a lista em mãos, busca no site. */
+async function mostraMeus(agendamentos) {
   const quem = cliente.le();
   $("login").hidden = Boolean(quem);
   $("logado").hidden = !quem;
   if (!quem) return;
   $("quem").textContent = `${quem.nome}, ${mascara(quem.telefone)}`;
   $("lista-erro").textContent = "";
+  if (!agendamentos) $("lista").replaceChildren(cria("li", {}, "Buscando seus horários…"));
   try {
-    const { agendamentos } = await api("meus-horarios", quem);
-    $("lista").replaceChildren(...(agendamentos.length
-      ? agendamentos.map((a) => itemMarcado(a, quem))
-      : [cria("li", {}, "Nenhum horário marcado com esse nome e telefone.")]));
+    meus = agendamentos ?? (await roboMeus.envia("meus-horarios", quem)).agendamentos;
+    mostraLista(quem);
   } catch (erro) {
     $("lista").replaceChildren();
     $("lista-erro").textContent = erro.message;
   }
+}
+
+function mostraLista(quem) {
+  $("lista").replaceChildren(...(meus.length
+    ? meus.map((a) => itemMarcado(a, quem))
+    : [cria("li", {}, "Nenhum horário marcado com esse nome e telefone.")]));
 }
 
 function itemMarcado(a, quem) {
@@ -201,8 +215,10 @@ function itemMarcado(a, quem) {
     const sim = cria("button", { class: "botao", type: "button" }, "Sim, cancelar");
     sim.addEventListener("click", () => ocupado(sim, async () => {
       try {
-        await api("cancelar", { ...quem, id: a.id });
-        await Promise.all([mostraMeus(), carrega()]);
+        await roboMeus.envia("cancelar", { ...quem, id: a.id });
+        meus = meus.filter((outro) => outro.id !== a.id);
+        mostraLista(quem);
+        carrega().catch(() => {});
       } catch (erro) { $("lista-erro").textContent = erro.message; }
     }));
     const nao = cria("button", { class: "botao", type: "button", onclick: () => { item.replaceChildren(texto, pede); pede.focus(); } }, "Manter");
@@ -227,9 +243,9 @@ $("login").addEventListener("submit", async (e) => {
   if (!quem) return;
   await ocupado(e.submitter, async () => {
     try {
-      const { cliente: conferido } = await api("meus-horarios", quem);
+      const { cliente: conferido, agendamentos } = await roboMeus.envia("meus-horarios", quem);
       cliente.guarda(conferido);
-      await mostraMeus();
+      mostraMeus(agendamentos);
     } catch (erro) { $("login-erro").textContent = erro.message; }
   });
 });

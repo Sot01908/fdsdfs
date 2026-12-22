@@ -4,6 +4,7 @@ import {
   horaValida, horariosLivres, limpaNome, limpaTelefone, somaDias,
 } from "./agenda.js";
 import { dentroDoLimite, preparar } from "./banco.js";
+import { ehPessoa } from "./robo.js";
 import { abreSessao, fechaSessao, senhaCerta, sessaoValida } from "./sessao.js";
 
 /** Erro que pode ser mostrado para quem está usando o site. */
@@ -187,6 +188,14 @@ const rotas = {
   "POST /api/painel/cancelar": remover("agendamentos"),
 };
 
+/** Rotas que um robô exploraria, e a ação que a ficha dele precisa ter. */
+const PROTEGIDAS = {
+  "/api/marcar": "marcar",
+  "/api/meus-horarios": "meus",
+  "/api/cancelar": "meus",
+  "/api/painel/entrar": "painel",
+};
+
 async function lerCorpo(req) {
   // Exigir JSON impede que um formulário de outro site poste aqui.
   const corpo = (req.headers.get("content-type") ?? "").startsWith("application/json")
@@ -221,6 +230,16 @@ async function atender(req, env, caminho) {
       if (!livre) throw new Aviso(429, "Muitas tentativas. Espere alguns minutos e tente de novo.");
     }
     pedido.corpo = await lerCorpo(req);
+
+    const acao = PROTEGIDAS[caminho];
+    if (acao) {
+      const segredo = env.TURNSTILE_SECRET;
+      if (!segredo) throw new Aviso(503, "A proteção contra robôs está sem chave. Crie a TURNSTILE_SECRET (veja o README).");
+      const site = new URL(req.url).hostname;
+      if (!(await ehPessoa({ ficha: pedido.corpo.ficha, acao, site, ip, segredo }))) {
+        throw new Aviso(403, "Não deu para confirmar que você não é um robô. Tente de novo.");
+      }
+    }
   }
   return rota(pedido);
 }

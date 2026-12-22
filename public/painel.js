@@ -1,5 +1,6 @@
-import { $, api, cria, dataLonga, diaEMes, mascara, montaCalendario, ocupado, vespera } from "./comum.js";
+import { $, api, cria, dataLonga, diaEMes, mascara, montaCalendario, ocupado, protecao, vespera } from "./comum.js";
 
+const robo = protecao($("robo"), "painel");
 let agenda;
 let recebido = "";
 let dia = null;
@@ -91,7 +92,7 @@ function mostraEntrada(aberta) {
   $("entrada").hidden = aberta;
   $("painel").hidden = !aberta;
   $("sair").hidden = !aberta;
-  if (!aberta) { recebido = ""; $("senha").value = ""; }
+  if (!aberta) { recebido = ""; $("senha").value = ""; robo.prepara(); }
 }
 
 async function abre() {
@@ -120,7 +121,7 @@ $("entrar").addEventListener("submit", async (e) => {
   $("entrar-erro").textContent = "";
   await ocupado(e.submitter, async () => {
     try {
-      await api("painel/entrar", { senha: $("senha").value });
+      await robo.envia("painel/entrar", { senha: $("senha").value });
       await abre();
     } catch (erro) { $("entrar-erro").textContent = erro.message; }
   });

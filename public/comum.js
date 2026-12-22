@@ -112,6 +112,111 @@ export function leCliente(campoNome, campoTelefone, erro) {
 
 /** Desliga o botão enquanto a ação roda, para um toque duplo não enviar duas vezes. */
 export async function ocupado(botao, acao) {
+  const rotulo = botao.textContent;
+  const demora = setTimeout(() => { botao.textContent = "Aguarde…"; }, 400);
   botao.disabled = true;
-  try { return await acao(); } finally { botao.disabled = false; }
+  try { return await acao(); } finally {
+    clearTimeout(demora);
+    botao.textContent = rotulo;
+    botao.disabled = false;
+  }
+}
+
+// ---------- Proteção contra robôs (Cloudflare Turnstile) ----------
+
+// Esta chave é pública; a secreta fica só no Cloudflare. No computador vale a de teste, que sempre aprova.
+const CHAVE = ["localhost", "127.0.0.1"].includes(location.hostname) ? "1x00000000000000000000AA" : "0x4AAAAAAG7nUuBhKvJbnHCB";
+const VERIFICADOR = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+
+let verificador;
+/** Baixa o verificador uma vez só, e só quando alguém começa a preencher. */
+const baixaVerificador = () => verificador ??= new Promise((pronto, falha) => {
+  document.head.append(cria("script", { src: VERIFICADOR, onload: pronto, onerror: falha }));
+  setTimeout(falha, 20_000);
+}).catch(() => {
+  verificador = undefined;
+  throw new Error("A verificação contra robôs não carregou. Confira a internet, desligue o bloqueador de anúncios ou abra o site em outro navegador.");
+});
+
+/**
+ * Protege um formulário. Quase ninguém percebe: a caixinha só aparece em `lugar` quando o Cloudflare desconfia.
+ * `prepara` adianta a verificação enquanto a pessoa preenche. `envia` manda o pedido junto com a ficha,
+ * que é a prova de que é uma pessoa e vale para um pedido só.
+ */
+export function protecao(lugar, acao) {
+  let id, montando;
+  let usada = false;
+  let falhou = false;
+  let pedeToque = false;
+  let fila = Promise.resolve();
+
+  const caixinha = (aberta) => { pedeToque = aberta; lugar.classList.toggle("aberta", aberta); };
+
+  const monta = () => montando ??= baixaVerificador().then(() => {
+    id = turnstile.render(lugar, {
+      sitekey: CHAVE,
+      action: acao,
+      appearance: "interaction-only",
+      size: lugar.clientWidth < 300 ? "compact" : "flexible",
+      theme: "light",
+      language: "pt-br",
+      "response-field": false,
+      callback: () => { falhou = false; },
+      "error-callback": () => { falhou = true; },
+      "before-interactive-callback": () => caixinha(true),
+      "after-interactive-callback": () => caixinha(false),
+    });
+  }).catch((erro) => { montando = undefined; throw erro; });
+
+  const recomeca = () => {
+    usada = falhou = false;
+    caixinha(false);
+    turnstile.reset(id);
+  };
+
+  async function pegaFicha() {
+    await monta();
+    if (usada) recomeca();
+    let chances = 2;
+    let mostrou = false;
+    for (let espera = 0; espera < 30_000;) {
+      const ficha = turnstile.getResponse(id);
+      if (ficha) return ficha;
+      if (falhou) {
+        if (chances-- === 0) break;
+        recomeca();
+      }
+      if (pedeToque && !mostrou) {
+        lugar.scrollIntoView({ block: "center" });
+        mostrou = true;
+      }
+      if (!pedeToque) espera += 150; // com a caixinha na tela o tempo não corre: a pessoa marca sem pressa
+      await new Promise((passa) => setTimeout(passa, 150));
+    }
+    throw new Error("Não deu para confirmar que você não é um robô. Recarregue a página ou abra o site em outro navegador.");
+  }
+
+  async function manda(rota, corpo, repete) {
+    const ficha = await pegaFicha();
+    try {
+      return await api(rota, { ...corpo, ficha });
+    } catch (erro) {
+      // 403 é ficha recusada. Ela pode ter vencido com o celular bloqueado, então tenta mais uma vez.
+      if (erro.status !== 403 || !repete) throw erro;
+    } finally {
+      usada = true;
+    }
+    return manda(rota, corpo, false);
+  }
+
+  return {
+    prepara() {
+      monta().then(() => { if (usada) recomeca(); }).catch(() => {}); // se falhar aqui, `envia` tenta de novo e explica
+    },
+    envia(rota, corpo) {
+      const pedido = fila.then(() => manda(rota, corpo, true));
+      fila = pedido.catch(() => {});
+      return pedido;
+    },
+  };
 }

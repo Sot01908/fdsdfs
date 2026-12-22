@@ -1,2 +1,5 @@
 # Copie este arquivo para .dev.vars e troque a senha (8 ou mais caracteres).
 SENHA_PAINEL=troque-esta-senha
+
+# Chave de teste do Cloudflare: aprova todo mundo, só para usar no computador.
+TURNSTILE_SECRET=1x0000000000000000000000000000000AA

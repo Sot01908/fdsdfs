@@ -162,6 +162,8 @@ form.marcar { display: grid; gap: 36px; }
 }
 .campo input[aria-invalid="true"] { border-color: var(--vermelho); box-shadow: 0 0 0 1.5px var(--vermelho); }
 .resumo { font-size: 18px; font-weight: 650; }
+.envio { display: grid; }
+.robo.aberta { padding-bottom: 14px; } /* só ocupa espaço quando a caixinha contra robôs aparece */
 
 /* ---------- Comprovante: a borda de baixo são dentes de pente ---------- */
 
@@ -199,6 +201,7 @@ dialog form { display: grid; gap: 16px; }
 .lista li:last-child { border-bottom: 1px solid var(--linha); }
 .lista .texto { flex: 1 1 190px; }
 .lista b { display: block; font-weight: 700; }
+dialog .robo.aberta { padding: 16px 0 0; }
 
 /* ---------- Painel ---------- */
 

@@ -11,9 +11,24 @@ const ANA = { nome: "Ana", telefone: "(35) 98888-7777" };
 const TERCA = "2027-01-12";
 const SENHA = "senha-de-teste";
 let env;
-beforeEach(() => { env = { DB: bancoDeTeste(), SENHA_PAINEL: SENHA }; });
+beforeEach(() => { env = { DB: bancoDeTeste(), SENHA_PAINEL: SENHA, TURNSTILE_SECRET: "segredo-de-teste" }; });
+
+// Imita o Turnstile: cada ficha vale uma vez só e guarda a ação e o site em que foi criada.
+let numero = 0;
+const ficha = (acao, site = "teste") => `${acao} ${site} ${++numero}`;
+const usadas = new Set();
+const turnstile = mock.method(globalThis, "fetch", async (url, { body }) => {
+  assert.equal(url, "https://challenges.cloudflare.com/turnstile/v0/siteverify");
+  assert.equal(body.get("secret"), "segredo-de-teste");
+  const [action, hostname] = body.get("response").split(" ");
+  if (usadas.has(body.get("response"))) return Response.json({ success: false, "error-codes": ["timeout-or-duplicate"] });
+  usadas.add(body.get("response"));
+  return Response.json({ success: true, action, hostname, "error-codes": [] });
+});
+const ACOES = { marcar: "marcar", "meus-horarios": "meus", cancelar: "meus", "painel/entrar": "painel" };
 
 async function chama(rota, corpo, cabecalhos = {}) {
+  if (ACOES[rota] && corpo) corpo = { ficha: ficha(ACOES[rota]), ...corpo };
   const r = await worker.fetch(
     new Request(`https://teste/api/${rota}`, corpo && {
       method: "POST",
@@ -101,6 +116,42 @@ test("painel sem senha configurada fica fechado", async () => {
 test("errar a senha muitas vezes trava as tentativas", async () => {
   for (let i = 0; i < 10; i++) assert.equal((await chama("painel/entrar", { senha: "x" })).status, 401);
   assert.equal((await chama("painel/entrar", { senha: SENHA })).status, 429);
+});
+
+test("robô não marca, não consulta, não cancela nem testa a senha", async () => {
+  const { agendamento } = await marca(JOAO);
+  const tentativas = {
+    marcar: { ...ANA, servico: "corte", data: TERCA, hora: "10:10" },
+    "meus-horarios": JOAO,
+    cancelar: { ...JOAO, id: agendamento.id },
+    "painel/entrar": { senha: SENHA },
+  };
+  for (const [rota, corpo] of Object.entries(tentativas)) {
+    for (const falsa of [undefined, "", 123, "x".repeat(3000), ficha("outra"), ficha(ACOES[rota], "site-falso")]) {
+      const r = await chama(rota, { ...corpo, ficha: falsa });
+      assert.equal(r.status, 403, `${rota} com a ficha ${String(falsa).slice(0, 20)}`);
+      assert.equal(r.cookie, null);
+    }
+  }
+  const agora = await livres();
+  assert.ok(!agora.includes("09:00") && agora.includes("10:10"), "nada mudou na agenda");
+});
+
+test("a mesma ficha não serve duas vezes", async () => {
+  const uma = ficha("marcar");
+  const pede = (hora) => chama("marcar", { ...JOAO, servico: "corte", data: TERCA, hora, ficha: uma });
+  assert.equal((await pede("09:00")).status, 201);
+  assert.equal((await pede("10:10")).status, 403);
+});
+
+test("se o Cloudflare falhar ou a chave faltar, ninguém passa", async () => {
+  turnstile.mock.mockImplementationOnce(async () => { throw new Error("sem rede"); });
+  assert.equal((await marca(JOAO)).status, 403);
+  turnstile.mock.mockImplementationOnce(async () => new Response("fora do ar", { status: 500 }));
+  assert.equal((await marca(JOAO)).status, 403);
+  env.TURNSTILE_SECRET = undefined;
+  assert.equal((await marca(JOAO)).status, 503);
+  assert.ok((await livres()).includes("09:00"));
 });
 
 test("Daiane bloqueia e libera, e quem já estava marcado continua", async () => {

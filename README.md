@@ -24,6 +24,13 @@ Sem ela, o painel fica fechado. Para criar ou trocar:
 3. Escolha o tipo **Secret**, com o nome `SENHA_PAINEL` e a senha da Daiane no valor (8 ou mais caracteres).
 4. Clique em **Deploy**.
 
+### Proteção contra robôs
+
+Ao marcar, consultar, cancelar e entrar no painel, o [Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) do Cloudflare confere se é uma pessoa. Quase ninguém percebe: uma caixinha para marcar só aparece quando ele desconfia.
+
+- A chave pública fica em [`public/comum.js`](public/comum.js). A secreta fica só no Cloudflare, em **Variables and Secrets**, com o nome `TURNSTILE_SECRET`. Sem ela, ninguém consegue marcar.
+- Se o endereço do site mudar, inclua o novo em **Turnstile → Brooklyn Barbearia (agenda) → Hostname Management**. Sem isso, o site para de aceitar marcações.
+
 ### Link no WhatsApp
 
 Quem recebe o link vê a imagem [`public/previa.png`](public/previa.png), com o título e o texto das linhas `og:` no topo de [`public/index.html`](public/index.html). Se o endereço do site mudar, troque nessas linhas também.
@@ -44,7 +51,7 @@ npm run deploy
 
 ## Rodar no seu computador
 
-Precisa do Node 22 ou mais novo. Copie `.dev.vars.example` para `.dev.vars` e escolha uma senha.
+Precisa do Node 22 ou mais novo. Copie `.dev.vars.example` para `.dev.vars` e escolha uma senha. A proteção contra robôs usa ali uma chave de teste, que aprova todo mundo.
 
 ```bash
 npm install
