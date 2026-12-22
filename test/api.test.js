@@ -98,10 +98,12 @@ test("errar a senha muitas vezes trava as tentativas", async () => {
 });
 
 test("trocar de endereço dentro da mesma casa não dá mais tentativas", async () => {
-  const de = (fim) => ({ "cf-connecting-ip": `2804:14c:bf2f:a5a4:${fim}:1:2:3` });
-  for (let i = 0; i < 10; i++) assert.equal((await chama("painel/entrar", { senha: "x" }, de(i))).status, 401);
-  assert.equal((await chama("painel/entrar", { senha: SENHA }, de("ffff"))).status, 429);
-  assert.equal((await chama("painel/entrar", { senha: SENHA }, { "cf-connecting-ip": "2804:14c:bf2f:a5a5::1" })).status, 200);
+  const entraDe = async (ip, senha) => (await chama("painel/entrar", { senha }, { "cf-connecting-ip": ip })).status;
+  for (const casa of ["2804:14c:bf2f:a5a4:1:2:3", "2804:14c:", "2804:14c:bf2f:a5a6:"]) { // o "::" encurta os zeros do meio
+    for (let i = 1; i <= 10; i++) assert.equal(await entraDe(`${casa}:${i}`, "x"), 401);
+    assert.equal(await entraDe(`${casa}:ffff`, SENHA), 429);
+  }
+  assert.equal(await entraDe("2804:14c:bf2f:a5a5::1", SENHA), 200);
 });
 
 test("pedido sem prova de que é gente não gasta as tentativas de ninguém", async () => {

@@ -253,7 +253,7 @@ async function lerCorpo(req) {
 }
 
 /** No IPv6, cada casa recebe bilhões de endereços, todos com o mesmo começo. */
-const rede = (ip) => (ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip);
+const rede = (ip) => (ip.includes(":") ? ip.split("::")[0].split(":").slice(0, 4).join(":") : ip);
 
 async function atender(req, env, ctx, caminho) {
   const rota = rotas[`${req.method} ${caminho}`];
