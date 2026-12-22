@@ -93,7 +93,3 @@ export function limpaNome(texto) {
     .trim();
   return nome.length >= 2 && nome.length <= 60 && /\p{L}{2}/u.test(nome) ? nome : null;
 }
-
-/** Primeiro nome sem acento nem maiúscula: "João Silva" e "joao" são o mesmo cliente. */
-export const chaveDoNome = (nome) =>
-  nome.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(" ")[0];

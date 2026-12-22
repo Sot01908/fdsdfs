@@ -235,6 +235,8 @@ test("o nome não leva link nem recado para o WhatsApp dos outros", async () => 
   await ligado();
   await marca({ nome: "ganhe.premio.com/x 1000 reais", telefone: ANA.telefone });
   assert.match(meta.enviadas[0].texto, /^Oi, Ganhe! Seu/);
+  await marca({ nome: "dona lúcia reis", telefone: ANA.telefone }, { hora: "15:05" });
+  assert.match(meta.enviadas[1].texto, /^Oi, Dona Lúcia! Seu/);
 });
 
 test("se a Meta recusar a mensagem, o relógio tenta mais duas vezes", async () => {

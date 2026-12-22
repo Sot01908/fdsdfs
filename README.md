@@ -56,7 +56,7 @@ Elas vêm **desligadas**, e o site só fala delas depois de ligadas. Para ligar:
 Teste antes de divulgar, de preferência com a barbearia fechada, porque quem marcar já recebe a mensagem de verdade:
 
 1. Quando o painel disser que estão ligadas, marque um horário com o seu celular. Confira nome, dia, hora e o botão da mensagem.
-2. Repita com um celular que nunca foi cadastrado na Meta. Se só o seu receber, a conta é a de teste ou falta publicar o app na Meta.
+2. Repita com um celular que nunca foi cadastrado na Meta. Se só o seu receber, a conta é a de teste (volte ao passo 4) ou falta publicar o app: na Meta, abra o app e clique em **Publish** no menu. Ela pede um ícone e o endereço de uma página de privacidade, que o site ainda não tem.
 3. Cancele um. Deixe o outro, para ver o lembrete 2 horas antes.
 
 Se algo sair errado, **Desligar mensagens** para tudo na hora.

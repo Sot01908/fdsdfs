@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { config } from "../src/config.js";
-import { chaveDoNome, dataValida, diasDeTrabalho, horariosLivres, limpaNome, limpaTelefone } from "../src/agenda.js";
+import { dataValida, diasDeTrabalho, horariosLivres, limpaNome, limpaTelefone } from "../src/agenda.js";
+import { chaveDoNome, comoChamar } from "../public/nomes.js";
 
 const TERCA = "2027-01-12";
 const SABADO = "2027-01-16";
@@ -64,6 +65,24 @@ test("nome ignora acento, maiúscula e sobrenome na hora de entrar", () => {
   assert.notEqual(chaveDoNome("João"), chaveDoNome("Joana"));
   assert.equal(limpaNome("  Ana   Lúcia "), "Ana Lúcia");
   for (const n of ["", "a", "123", "x".repeat(61)]) assert.equal(limpaNome(n), null);
+});
+
+test("Seu Antônio e Antônio são a mesma pessoa", () => {
+  for (const n of ["Seu Antônio", "SEU ANTÔNIO PEREIRA", "Sr. Antônio", "sr antonio", "Senhor Antonio", "Dr. Antônio"]) {
+    assert.equal(chaveDoNome(n), "antonio", n);
+  }
+  for (const n of ["Dona Lúcia", "D. Lúcia", "Sra. Lucia", "Senhora Lúcia", "Dra Lúcia Reis"]) assert.equal(chaveDoNome(n), "lucia", n);
+  assert.equal(chaveDoNome("Seulki Kim"), "seulki", "só tira a palavra inteira");
+  assert.equal(chaveDoNome("Seu"), "seu", "sem mais nada, fica o que a pessoa escreveu");
+});
+
+test("a mensagem chama pelo primeiro nome, com o Seu ou a Dona se a pessoa usou", () => {
+  const casos = {
+    "joão silva": "João", "Seu Antônio Pereira": "Seu Antônio", "dona lúcia": "Dona Lúcia", "Sr. João": "Sr. João", "D. Maria": "D. Maria",
+    "Ana-Clara Reis": "Ana-Clara", "Seu Z": "Seu", "Seu 99 www.premio.com": "Seu", "A. Lima": "Lima",
+  };
+  for (const [nome, chama] of Object.entries(casos)) assert.equal(comoChamar(nome), chama, nome);
+  assert.equal(comoChamar(`Seu ${"x".repeat(50)}`).length, 29, "nome comprido é cortado");
 });
 
 test("datas que não existem são recusadas", () => {

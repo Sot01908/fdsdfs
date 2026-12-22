@@ -36,17 +36,6 @@ export async function api(rota, corpo) {
   return dados;
 }
 
-/** Um valor guardado no navegador. Se ele não deixar guardar, vale só enquanto a página está aberta. */
-export function guardado(onde, nome) {
-  let atual = null;
-  const tenta = (acao) => { try { return acao(window[onde]); } catch { return null; } };
-  return {
-    le: () => tenta((lugar) => JSON.parse(lugar.getItem(nome))) ?? atual,
-    guarda(valor) { atual = valor; tenta((lugar) => lugar.setItem(nome, JSON.stringify(valor))); },
-    apaga() { atual = null; tenta((lugar) => lugar.removeItem(nome)); },
-  };
-}
-
 // ---------- Datas e horas ----------
 
 const formato = (opcoes) => {

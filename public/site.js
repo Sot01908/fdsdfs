@@ -1,7 +1,8 @@
 import {
-  $, api, aplicaMascara, botaoDe, cria, dataLonga, diaEMes, guardado, horas, leCliente, listaExpediente, mascara, montaCalendario,
-  ocupado, protecao, vespera,
+  $, api, aplicaMascara, botaoDe, cria, dataLonga, diaEMes, horas, leCliente, listaExpediente, mascara, montaCalendario, ocupado,
+  protecao, vespera,
 } from "./comum.js";
+import { chaveDoNome } from "./nomes.js";
 
 const reais = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const duracao = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}`);
@@ -13,11 +14,16 @@ const roboMeus = protecao($("robo-meus"), "meus");
 
 // ---------- Clientes lembrados neste aparelho ----------
 
-const primeiroNome = (nome) => nome.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(" ")[0];
-const mesmaPessoa = (a, b) => a.telefone === b.telefone && primeiroNome(a.nome) === primeiroNome(b.nome);
+const mesmaPessoa = (a, b) => a.telefone === b.telefone && chaveDoNome(a.nome) === chaveDoNome(b.nome);
 
+let naMemoria = null; // vale enquanto a página está aberta, se o navegador não deixar guardar
+const tentaGuardar = (acao) => { try { return acao(); } catch { return null; } };
 /** O último que marcou e, em `outros`, até quatro que marcaram antes no mesmo aparelho, como pai e filho. */
-const lembrado = guardado("localStorage", "cliente");
+const lembrado = {
+  le: () => tentaGuardar(() => JSON.parse(localStorage.getItem("cliente"))) ?? naMemoria,
+  guarda(cliente) { naMemoria = cliente; tentaGuardar(() => localStorage.setItem("cliente", JSON.stringify(cliente))); },
+  apaga() { naMemoria = null; tentaGuardar(() => localStorage.removeItem("cliente")); },
+};
 
 function lembra(novo) {
   const antes = lembrado.le();
@@ -105,7 +111,7 @@ function mostraWhatsApp() {
   if (!zap) return;
   $("zap-aviso").textContent = `Ao marcar, você aceita receber no WhatsApp a confirmação e um lembrete ${horas(zap.lembrete)} antes, `
     + "enviados pela Brooklyn Barbearia.";
-  $("zap-convite").lastElementChild.textContent = `Quero receber também um convite para cortar de novo depois de ${zap.convite} dias`;
+  $("zap-convite").lastElementChild.textContent = `Quero um lembrete no WhatsApp para cortar de novo em ${zap.convite} dias`;
 }
 
 function mostraAvisos() {
@@ -114,10 +120,11 @@ function mostraAvisos() {
     const diaInteiro = a.inicio.endsWith("00:00") && a.fim.endsWith("00:00");
     if (!diaInteiro) return `${a.motivo}: fechado em ${diaEMes(de)}, das ${a.inicio.slice(11)} às ${a.fim.slice(11)}.`;
     const ate = vespera(a.fim);
-    if (de === ate) return `${a.motivo}: fechado em ${diaEMes(de)}.`;
-    const volta = agenda.dias.find((d) => d.data > ate && Object.values(d.livres).some((l) => l.length));
-    return `${a.motivo}: fechado de ${diaEMes(de)} a ${diaEMes(ate)}.${volta ? ` Já dá para marcar a partir de ${diaEMes(volta.data)}.` : ""}`;
+    return `${a.motivo}: fechado ${de === ate ? `em ${diaEMes(de)}` : `de ${diaEMes(de)} a ${diaEMes(ate)}`}.`;
   });
+  // Se ainda há vaga antes de fechar, o calendário já abre nela.
+  const primeira = agenda.dias.find((d) => Object.values(d.livres).some((l) => l.length))?.data;
+  if (agenda.avisos.some((a) => a.inicio < primeira)) textos.push(`Já dá para marcar a partir de ${diaEMes(primeira)}.`);
   $("aviso").textContent = textos.join(" ");
   $("aviso").hidden = !textos.length || !$("pronto").hidden; // com o comprovante na tela, "fechado" confundiria
 }

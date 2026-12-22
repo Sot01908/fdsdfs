@@ -5,18 +5,18 @@
 import { config } from "./config.js";
 import { agora, somaDias } from "./agenda.js";
 import { ativaNumero, confereModelos, envia, impedimento } from "./whatsapp.js";
+import { comoChamar, maiuscula } from "../public/nomes.js";
 
 const { lembrete: HORAS, convite: DIAS, horaDoConvite } = config.whatsapp;
 const UM_DIA = 24 * 60;
 const TENTATIVAS = 3;
 // Ninguém consegue usar o site para encher o WhatsApp de outra pessoa nem para gastar o dinheiro da barbearia.
 const CONFIRMACOES_POR_DIA = { telefone: 6, total: 100 };
-// O plano grátis do Cloudflare permite 50 consultas ao banco por rodada, e cada mensagem usa duas.
-const ENVIOS_POR_RODADA = 15;
+// O plano grátis do Cloudflare permite 50 consultas ao banco por rodada. Cada mensagem usa duas, e o resto, umas 20.
+const ENVIOS_POR_RODADA = 12;
 
 const hoje = () => agora(config.fuso).slice(0, 10);
 const todos = async (consulta) => (await consulta.all()).results;
-const maiuscula = (texto) => texto[0].toUpperCase() + texto.slice(1);
 
 // ---------- Ligado ou desligado ----------
 
@@ -87,8 +87,7 @@ export const paraConvites = (db, telefones) =>
 const diaPorExtenso = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
 
 const valores = ({ nome, inicio, servico }) => ({
-  // Só o primeiro nome, e só letras: ninguém pode mandar um link ou um recado em nome da barbearia.
-  nome: maiuscula(nome.match(/\p{L}[\p{L}\p{M}'’-]*\p{L}/u)[0].slice(0, 25)),
+  nome: comoChamar(nome),
   dia: maiuscula(diaPorExtenso.format(new Date(`${inicio.slice(0, 10)}T00:00:00Z`))),
   hora: inicio.slice(11),
   servico,

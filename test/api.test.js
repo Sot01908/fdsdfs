@@ -83,6 +83,19 @@ test("perguntar por várias pessoas gasta uma tentativa para cada", async () => 
   assert.equal((await chama("meus-horarios", JOAO)).status, 429);
 });
 
+test("marcado como Seu Antônio, ele entra como Antônio, e ao contrário também", async () => {
+  const cookie = await entra();
+  const telefone = "35966665555";
+  await chama("painel/marcar", { nome: "Seu Antônio", telefone, servico: "corte", data: TERCA, hora: "10:00" }, cookie);
+  const { agendamentos: [dele] } = await chama("meus-horarios", { nome: "Antônio Pereira", telefone });
+  assert.equal(dele.inicio, `${TERCA} 10:00`);
+  assert.equal((await chama("cancelar", { nome: "antonio", telefone, id: dele.id })).status, 200);
+
+  await marca({ nome: "Lúcia", telefone });
+  assert.equal((await chama("meus-horarios", { nome: "Dona Lúcia", telefone })).agendamentos.length, 1);
+  assert.equal((await chama("meus-horarios", { nome: "Dona Maria", telefone })).agendamentos.length, 0);
+});
+
 test("cancelar devolve o horário, mas ninguém cancela o do outro", async () => {
   const { agendamento } = await marca(JOAO);
   assert.equal((await chama("cancelar", { ...ANA, id: agendamento.id })).status, 404);
@@ -212,7 +225,7 @@ test("Daiane marca quem ligou, sem os limites do site", async () => {
   assert.equal((await noPainel({ hora: "12:40", telefone: "035 99123-4567" })).status, 201, "no almoço, se ela quiser");
   const { agendamentos } = await chama("painel/agenda", null, cookie);
   assert.deepEqual(agendamentos.map((a) => [a.nome, a.telefone, a.fim.slice(11)]), [["Seu Zé", "", "10:35"], ["Seu Zé", "35991234567", "13:15"]]);
-  assert.equal((await chama("meus-horarios", { nome: "seu", telefone: JOAO.telefone })).agendamentos.length, 1);
+  assert.equal((await chama("meus-horarios", { nome: "Zé", telefone: JOAO.telefone })).agendamentos.length, 1);
 
   // Em dia fechado, e mais de três com o mesmo telefone.
   await chama("painel/bloquear", { de: "2027-01-13" }, cookie);
@@ -276,6 +289,39 @@ test("Daiane bloqueia e libera, e quem já estava marcado continua", async () =>
   assert.deepEqual(painel.livres[TERCA].corte, []);
   await chama("painel/liberar", { id: painel.bloqueios.find((b) => b.motivo === "Curso").id }, cookie);
   assert.equal((await marca(ANA, "10:10")).status, 201);
+});
+
+test("quem a Daiane cancela fica na lista de quem falta avisar até ela avisar ou a hora passar", async () => {
+  const cookie = await entra();
+  const noPainel = (nome, telefone, hora) => chama("painel/marcar", { nome, telefone, servico: "corte", data: TERCA, hora }, cookie);
+  await noPainel("Rui", "", "10:00");
+  await noPainel("Bia", "(35) 97777-6666", "15:05");
+  await noPainel("Caio", "(35) 3531-1234", "16:15");
+  await marca(JOAO);
+  await marca(ANA, "10:35");
+  const painel = async () => (await chama("painel/agenda", null, cookie));
+  const faltam = async () => (await painel()).avisar.map((a) => a.nome);
+  assert.deepEqual(await faltam(), []);
+
+  const { agendamentos } = await painel();
+  const ids = Object.fromEntries(agendamentos.map((a) => [a.nome.split(" ")[0], a.id]));
+  assert.equal((await chama("cancelar", { ...ANA, id: ids[ANA.nome.split(" ")[0]] })).status, 200);
+  for (const nome of ["Bia", "Caio", "João", "Rui"]) await chama("painel/cancelar", { id: ids[nome] }, cookie);
+  await chama("painel/cancelar", { id: ids.Bia }, cookie); // a internet caiu, e ela tocou de novo
+  assert.deepEqual(await faltam(), ["João Silva", "Bia", "Caio"], "sem a Ana, que cancelou sozinha, nem o Rui, que não tem telefone");
+  assert.deepEqual((await painel()).agendamentos, []);
+  assert.deepEqual((await painel()).avisar[0], { id: ids.João, inicio: `${TERCA} 09:00`, nome: "João Silva", telefone: "35991234567" });
+
+  assert.equal((await chama("painel/avisei", { id: ids.João })).status, 401);
+  await chama("painel/avisei", { id: ids.João }, cookie);
+  assert.deepEqual(await faltam(), ["Bia", "Caio"]);
+  relogio(`${TERCA} 15:05`);
+  assert.deepEqual(await faltam(), ["Caio"], "depois da hora, não adianta mais avisar");
+
+  await noPainel("Faltou", JOAO.telefone, "15:05");
+  await chama("painel/cancelar", { id: (await painel()).agendamentos[0].id }, cookie);
+  assert.deepEqual(await faltam(), ["Caio"], "quem faltou não precisa de aviso");
+  assert.deepEqual((await site.env.DB.prepare("SELECT nome FROM avisar").all()).results.map((a) => a.nome), ["Caio"], "e os que já passaram são apagados");
 });
 
 test("fechar o resto do dia só pergunta de quem ainda não foi atendido", async () => {

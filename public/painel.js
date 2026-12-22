@@ -1,7 +1,7 @@
 import {
-  $, api, aplicaMascara, botaoDe, cria, dataLonga, diaEMes, guardado, horas, mascara, montaCalendario, ocupado, protecao, textoPuro,
-  vespera,
+  $, api, aplicaMascara, botaoDe, cria, dataLonga, diaEMes, horas, mascara, montaCalendario, ocupado, protecao, textoPuro, vespera,
 } from "./comum.js";
+import { comoChamar } from "./nomes.js";
 
 const robo = protecao($("robo"), "painel");
 let agenda;
@@ -38,8 +38,9 @@ function mostraDia() {
     + (atendidos ? `, ${atendidos} já ${atendidos === 1 ? "atendido" : "atendidos"}` : "");
   $("dia-antes").disabled = dia === agenda.dias[0];
   $("dia-depois").disabled = dia === agenda.dias[agenda.dias.length - 1];
+  const ordem = (a) => (jaSaiu(a) ? "depois " : "antes ") + a.inicio; // o próximo cliente vem primeiro, e quem já foi atendido, no fim
   $("lista").replaceChildren(
-    ...[...bloqueios.map((b) => [b.inicio, itemBloqueio(b)]), ...clientes.map((a) => [a.inicio, itemCliente(a)])]
+    ...[...bloqueios.map((b) => [ordem(b), itemBloqueio(b)]), ...clientes.map((a) => [ordem(a), itemCliente(a)])]
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([, el]) => el),
   );
@@ -177,41 +178,25 @@ $("marcar").addEventListener("submit", async (e) => {
 
 // ---------- Cancelar e avisar ----------
 
-/** Quem foi cancelado e ainda não sabe. Fica guardado na aba porque, ao voltar do WhatsApp, o celular pode recarregar a página. */
-const avisar = guardado("sessionStorage", "avisar");
-const guardados = () => avisar.le() ?? [];
-const semEste = (id) => guardados().filter((a) => a.id !== id);
-const faltaAvisar = () => guardados().filter((a) => !agenda.agendamentos.some((b) => b.id === a.id));
-
 async function cancela(clientes) {
-  for (const a of clientes) {
-    // Guarda antes de pedir: se a internet cair no meio, o horário pode ter sido cancelado mesmo assim.
-    if (a.telefone) avisar.guarda([...semEste(a.id), a]);
-    try { await api("painel/cancelar", { id: a.id }); } catch (erro) {
-      if (!erro.caiu) avisar.guarda(semEste(a.id));
-      throw erro;
-    }
-  }
+  for (const { id } of clientes) await api("painel/cancelar", { id });
 }
 
-function avisou(id) {
-  avisar.guarda(semEste(id));
-  mostraAvisar();
-}
-
+/** Quem foi cancelado e ainda não sabe. */
 function mostraAvisar() {
-  const lista = faltaAvisar();
-  $("avisar").hidden = !lista.length;
-  $("avisar-lista").replaceChildren(...lista.map((a) => {
+  $("avisar").hidden = !agenda.avisar.length;
+  $("avisar-lista").replaceChildren(...agenda.avisar.map((a) => {
     const quando = `${dataLonga(a.inicio)}, às\u00a0${hora(a.inicio)}`;
-    const recado = `Oi, ${a.nome.split(" ")[0]}! Aqui é a Daiane, da Brooklyn Barbearia. Precisei cancelar seu horário de ${quando}. `
+    const recado = `Oi, ${comoChamar(a.nome)}! Aqui é a Daiane, da Brooklyn Barbearia. Precisei cancelar seu horário de ${quando}. `
       + `Para escolher outro: ${agenda.site}`;
     const chama = temWhatsApp(a.telefone) ? "Avisar no WhatsApp" : "Ligar";
+    const avisei = cria("button", { class: "botao", type: "button", "aria-label": `Já avisei: ${a.nome}` }, "Já avisei");
+    avisei.addEventListener("click", () => ocupado(avisei, () => tenta(() => api("painel/avisei", { id: a.id }))));
     return cria("li", {},
       cria("div", { class: "texto" }, cria("b", {}, a.nome), `Cancelado: ${quando}`),
       cria("div", { class: "acoes" },
         cria("a", { class: "botao", ...contato(a.telefone, textoPuro(recado)), "aria-label": `${chama}: ${a.nome}` }, chama),
-        cria("button", { class: "botao", type: "button", "aria-label": `Já avisei: ${a.nome}`, onclick: () => avisou(a.id) }, "Já avisei")));
+        avisei));
   }));
 }
 
@@ -303,7 +288,6 @@ $("entrar").addEventListener("submit", async (e) => {
 });
 
 $("sair").addEventListener("click", async () => {
-  avisar.apaga();
   await api("painel/sair", {}).catch(() => {});
   mostraEntrada(false);
 });
@@ -335,9 +319,9 @@ function mostraFechou(clientes) {
       cria("ul", { class: "lista" }, ...clientes.map((a) => cria("li", {},
         cria("div", { class: "texto" }, cria("b", {}, a.nome), `${dataLonga(a.inicio)}, às\u00a0${hora(a.inicio)}`)))),
       botaoComPergunta(clientes.length === 1 ? "Cancelar esse horário" : "Cancelar todos", "Sim, cancelar", async () => {
-        await cancela(clientes.filter((a) => agenda.agendamentos.some((outro) => outro.id === a.id))); // algum pode já ter saído
+        await cancela(clientes);
         $("fechou").replaceChildren();
-        if (guardados().length) $("agenda").scrollIntoView();
+        if (clientes.some((a) => a.telefone)) $("agenda").scrollIntoView();
       }, $("bloquear-erro")),
     ] : []),
   );

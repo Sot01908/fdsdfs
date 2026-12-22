@@ -1,6 +1,6 @@
 import { config } from "./config.js";
 import {
-  agora, cabeNoExpediente, chaveDoNome, dataValida, diasDeTrabalho, ehCelular, emHora, emMinutos,
+  agora, cabeNoExpediente, dataValida, diasDeTrabalho, ehCelular, emHora, emMinutos,
   horaValida, horariosLivres, limpaNome, limpaTelefone, somaDias,
 } from "./agenda.js";
 import { dentroDoLimite, preparar } from "./banco.js";
@@ -8,6 +8,7 @@ import { confirma, desliga, liga, paraConvites, promessa, querConvite, resumo, r
 import { ehPessoa } from "./robo.js";
 import { abreSessao, encerraSessao, fechaSessao, leSessao, senhaCerta } from "./sessao.js";
 import { ErroDaMeta } from "./whatsapp.js";
+import { chaveDoNome } from "../public/nomes.js";
 
 /** Erro que pode ser mostrado para quem está usando o site. */
 class Aviso extends Error {
@@ -195,12 +196,13 @@ async function sairDoPainel({ db, sessao }) {
 async function verPainel({ db, env }) {
   const jaSao = agora(config.fuso);
   const hoje = jaSao.slice(0, 10);
-  const [agendamentos, bloqueios, whatsapp] = await Promise.all([
+  const [agendamentos, bloqueios, avisar, whatsapp] = await Promise.all([
     todos(
       db.prepare("SELECT id, inicio, fim, servico, nome, telefone FROM agendamentos WHERE fim > ? ORDER BY inicio")
         .bind(`${hoje} 00:00`),
     ),
     todos(db.prepare("SELECT id, inicio, fim, motivo FROM bloqueios WHERE fim > ? ORDER BY inicio").bind(`${hoje} 00:00`)),
+    todos(db.prepare("SELECT id, inicio, nome, telefone FROM avisar WHERE inicio > ? ORDER BY inicio").bind(jaSao)),
     resumo(env, db),
   ]);
   const dias = diasDeTrabalho(config, hoje);
@@ -215,6 +217,7 @@ async function verPainel({ db, env }) {
     livres: Object.fromEntries(dias.map((data) => [data, vagasDoDia(data, ocupados, jaSao)])),
     agendamentos,
     bloqueios,
+    avisar,
     whatsapp,
   });
 }
@@ -239,6 +242,21 @@ async function marcarNoPainel({ db, corpo }) {
       : "Não deu para marcar. Tente de novo.");
   }
   return json({ ok: true }, 201);
+}
+
+/** Quem tem telefone fica na lista de quem falta avisar até a Daiane avisar ou a hora passar. Quem faltou não entra nela. */
+async function cancelarNoPainel({ db, corpo }) {
+  const id = String(corpo.id ?? "");
+  const jaSao = agora(config.fuso);
+  await db.batch([
+    db.prepare("DELETE FROM avisar WHERE inicio <= ?").bind(jaSao),
+    db.prepare(
+      `INSERT INTO avisar (id, inicio, nome, telefone)
+       SELECT id, inicio, nome, telefone FROM agendamentos WHERE id = ? AND telefone <> '' AND inicio > ?`,
+    ).bind(id, jaSao),
+    db.prepare("DELETE FROM agendamentos WHERE id = ?").bind(id),
+  ]);
+  return json({ ok: true });
 }
 
 async function ligarWhatsApp({ db, env, corpo }) {
@@ -301,7 +319,8 @@ const rotas = {
   "POST /api/painel/marcar": marcarNoPainel,
   "POST /api/painel/bloquear": bloquear,
   "POST /api/painel/liberar": remover("bloqueios"),
-  "POST /api/painel/cancelar": remover("agendamentos"),
+  "POST /api/painel/cancelar": cancelarNoPainel,
+  "POST /api/painel/avisei": remover("avisar"),
   "POST /api/painel/whatsapp": ligarWhatsApp,
 };
 

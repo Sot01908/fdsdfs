@@ -7,6 +7,9 @@ const TABELAS = [
   `CREATE INDEX IF NOT EXISTS agendamentos_telefone ON agendamentos (telefone, fim)`,
   `CREATE TABLE IF NOT EXISTS bloqueios (
      id TEXT PRIMARY KEY, inicio TEXT NOT NULL, fim TEXT NOT NULL, motivo TEXT NOT NULL)`,
+  // Quem a Daiane cancelou e ainda não foi avisado.
+  `CREATE TABLE IF NOT EXISTS avisar (
+     id TEXT PRIMARY KEY, inicio TEXT NOT NULL, nome TEXT NOT NULL, telefone TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS tentativas (
      chave TEXT NOT NULL, janela INTEGER NOT NULL, total INTEGER NOT NULL, PRIMARY KEY (chave, janela))`,
   // Sessões do painel que a Daiane encerrou antes de vencerem.
