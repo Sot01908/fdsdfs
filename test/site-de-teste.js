@@ -42,7 +42,8 @@ const erroDaMeta = (code, message, extra = {}) => Response.json({ error: { code,
 export const meta = {
   zera() {
     Object.assign(this, {
-      numero: { id: "555", display_phone_number: "+55 35 99999-0000", status: "PENDING", account_mode: "LIVE" },
+      numero: { id: "555", display_phone_number: "+55 35 99999-0000", status: "PENDING" },
+      outrosNumeros: [],
       saude: { can_send_message: "AVAILABLE", entities: [] },
       modelos: [], enviadas: [], ativacoes: 0, pedidos: 0,
       aprova: "APPROVED", categoria: {}, falha: null,
@@ -57,7 +58,7 @@ export const meta = {
     const falha = await this.falha?.(caminho, corpo);
     if (falha) return falha;
     const rota = {
-      "GET 1234567890/phone_numbers": () => ({ data: this.numero ? [this.numero] : [] }),
+      "GET 1234567890/phone_numbers": () => ({ data: [...this.outrosNumeros, this.numero].filter(Boolean) }),
       "POST 555/register": () => this.ativa(corpo),
       "GET 1234567890/message_templates": () => ({ data: this.modelos }),
       "POST 1234567890/message_templates": () => this.cria(corpo),
@@ -100,7 +101,7 @@ export const meta = {
   envia({ messaging_product, to, type, template }) {
     assert.equal(this.numero.status, "CONNECTED", "número não ativado");
     assert.deepEqual([messaging_product, type, template.language.code], ["whatsapp", "template", "pt_BR"]);
-    assert.match(to, /^55\d{11}$/);
+    assert.match(to, /^\+55\d{11}$/);
     const modelo = this.modelos.find((m) => m.name === template.name);
     assert.equal(modelo?.status, "APPROVED", "modelo não aprovado");
     const [{ type: parte, parameters }] = template.components;

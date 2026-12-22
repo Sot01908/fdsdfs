@@ -39,14 +39,14 @@ export async function preparar(db) {
 const JANELA = 10 * 60_000;
 
 /** Conta tentativas por chave a cada 10 minutos. Devolve false quando passa do limite. */
-export async function dentroDoLimite(db, chave, limite) {
+export async function dentroDoLimite(db, chave, limite, peso = 1) {
   const janela = Math.floor(Date.now() / JANELA);
   const [, contagem] = await db.batch([
     db.prepare("DELETE FROM tentativas WHERE janela < ?").bind(janela),
     db.prepare(
-      `INSERT INTO tentativas (chave, janela, total) VALUES (?, ?, 1)
-       ON CONFLICT (chave, janela) DO UPDATE SET total = total + 1 WHERE total < ?`,
-    ).bind(chave, janela, limite),
+      `INSERT INTO tentativas (chave, janela, total) VALUES (?, ?, ?)
+       ON CONFLICT (chave, janela) DO UPDATE SET total = total + excluded.total WHERE total < ?`,
+    ).bind(chave, janela, peso, limite),
   ]);
   return contagem.meta.changes > 0;
 }

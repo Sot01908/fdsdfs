@@ -14,22 +14,37 @@ export function cria(tag, atributos = {}, ...filhos) {
 
 const SEM_CONEXAO = "Sem conexão. Verifique sua internet e tente de novo.";
 
+/** Se a resposta não chegar inteira, o erro vem com `caiu`: o pedido pode ter sido atendido mesmo assim. */
 export async function api(rota, corpo) {
-  let resposta;
+  const limite = new AbortController();
+  const relogio = setTimeout(() => limite.abort(), 30_000);
+  let resposta, dados;
   try {
-    resposta = await fetch(`/api/${rota}`, corpo && {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(corpo),
+    resposta = await fetch(`/api/${rota}`, {
+      signal: limite.signal,
+      ...(corpo && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) }),
     });
+    dados = await resposta.json().catch((erro) => { if (resposta.ok) throw erro; return {}; });
   } catch {
-    throw new Error(SEM_CONEXAO);
+    throw Object.assign(new Error(SEM_CONEXAO), { caiu: true });
+  } finally {
+    clearTimeout(relogio);
   }
-  const dados = await resposta.json().catch(() => ({}));
   if (!resposta.ok) {
     throw Object.assign(new Error(dados.erro ?? "Algo deu errado. Tente de novo."), { status: resposta.status });
   }
   return dados;
+}
+
+/** Um valor guardado no navegador. Se ele não deixar guardar, vale só enquanto a página está aberta. */
+export function guardado(onde, nome) {
+  let atual = null;
+  const tenta = (acao) => { try { return acao(window[onde]); } catch { return null; } };
+  return {
+    le: () => tenta((lugar) => JSON.parse(lugar.getItem(nome))) ?? atual,
+    guarda(valor) { atual = valor; tenta((lugar) => lugar.setItem(nome, JSON.stringify(valor))); },
+    apaga() { atual = null; tenta((lugar) => lugar.removeItem(nome)); },
+  };
 }
 
 // ---------- Datas e horas ----------
@@ -46,6 +61,9 @@ export const mesCurto = (data) => formato({ month: "short" })(data).replace(".",
 export const diaDaSemana = (data) => new Date(`${data}T00:00:00Z`).getUTCDay();
 export const vespera = (data) => new Date(Date.parse(`${data.slice(0, 10)}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
 
+/** Volta ao espaço e ao hífen comuns, para o texto que sai do site, como o das mensagens do WhatsApp. */
+export const textoPuro = (texto) => texto.replaceAll("\u00a0", " ").replaceAll("\u2011", "-");
+
 export const horas = (n) => `${n} ${n === 1 ? "hora" : "horas"}`;
 
 /** "18:30" vira "18h30" e "09:00" vira "9h". */
@@ -61,7 +79,7 @@ export function montaCalendario(alvo, expediente, dias, celula) {
     const periodos = expediente[d];
     return cria("div", { class: "semana", "aria-hidden": "true" },
       cria("b", {}, DIAS[d].slice(0, 3)),
-      `${horaCurta(periodos[0][0])}–${horaCurta(periodos.at(-1)[1])}`);
+      `${horaCurta(periodos[0][0])}–${horaCurta(periodos[periodos.length - 1][1])}`);
   });
   const celulas = dias.map((dia, i) => {
     const data = dia.data;
@@ -82,10 +100,14 @@ export function listaExpediente(expediente) {
 
 // ---------- Telefone ----------
 
+/** Só os números, sem o zero de "035" nem o 55 do Brasil. */
+function digitos(texto) {
+  const n = texto.replace(/\D/g, "").replace(/^0+/, "");
+  return n.length > 11 && n.startsWith("55") ? n.slice(2).replace(/^0+/, "") : n;
+}
+
 export function mascara(texto) {
-  let n = texto.replace(/\D/g, "");
-  if (n.length > 11 && n.startsWith("55")) n = n.slice(2);
-  n = n.slice(0, 11);
+  const n = digitos(texto).slice(0, 11);
   if (n.length < 3) return n;
   const meio = n.length > 10 ? 7 : 6;
   return `(${n.slice(0, 2)}) ${n.slice(2, meio)}${n.length > meio ? `-${n.slice(meio)}` : ""}`;
@@ -103,17 +125,24 @@ export function aplicaMascara(campo) {
 /** Confere nome e telefone antes de enviar. Devolve null e mostra o erro se faltar algo. */
 export function leCliente(campoNome, campoTelefone, erro) {
   const nome = campoNome.value.trim();
-  const telefone = campoTelefone.value.replace(/\D/g, "");
+  const telefone = digitos(campoTelefone.value);
   const faltaNome = nome.length < 2;
-  const faltaTelefone = telefone.length < 10;
+  const problema = problemaNoTelefone(telefone);
   campoNome.setAttribute("aria-invalid", faltaNome);
-  campoTelefone.setAttribute("aria-invalid", faltaTelefone);
-  if (faltaNome || faltaTelefone) {
-    erro.textContent = faltaNome ? "Escreva seu nome." : "Confira o telefone: precisa do DDD e do número.";
+  campoTelefone.setAttribute("aria-invalid", Boolean(problema));
+  if (faltaNome || problema) {
+    erro.textContent = faltaNome ? "Escreva seu nome." : problema;
     (faltaNome ? campoNome : campoTelefone).focus();
     return null;
   }
   return { nome, telefone };
+}
+
+function problemaNoTelefone(n) {
+  if (n.length < 10) return "Confira o telefone: precisa do DDD e do número.";
+  // Fixo começa com 2 a 5. Com 10 números e outro começo, é um celular incompleto.
+  if (n.length === 10 && n[2] > "5") return "Confira o telefone: celular tem 11 números, com o DDD e o 9 na frente.";
+  return "";
 }
 
 /** Desliga o botão enquanto a ação roda, para um toque duplo não enviar duas vezes. */
@@ -130,6 +159,17 @@ export async function ocupado(botao, acao) {
   }
 }
 
+/** O botão que enviou o formulário. O Safari de antes de 2022 não conta qual foi. */
+export const botaoDe = (envio) => envio.submitter ?? envio.target.querySelector("button:not([type=button])");
+
+// O Safari de antes de 2022 também não sabe abrir janelas: nele, vira uma caixa por cima da página.
+for (const janela of document.querySelectorAll("dialog")) {
+  if (janela.showModal) continue;
+  janela.classList.add("solta");
+  janela.showModal = () => janela.setAttribute("open", "");
+  janela.close = () => janela.removeAttribute("open");
+}
+
 // O iPhone só mostra o botão afundando ao toque se a página escutar o toque.
 document.addEventListener("touchstart", () => {}, { passive: true });
 
@@ -142,7 +182,7 @@ const VERIFICADOR = "https://challenges.cloudflare.com/turnstile/v0/api.js?rende
 let verificador;
 /** Baixa o verificador uma vez só, e só quando alguém começa a preencher. */
 const baixaVerificador = () => verificador ??= new Promise((pronto, falha) => {
-  document.head.append(cria("script", { src: VERIFICADOR, onload: pronto, onerror: falha }));
+  document.head.append(cria("script", { src: VERIFICADOR, onload: () => (window.turnstile ? pronto() : falha()), onerror: falha }));
   setTimeout(falha, 20_000);
 }).catch(() => {
   verificador = undefined;
@@ -187,17 +227,22 @@ export function protecao(lugar, acao) {
     turnstile.reset(id);
   };
 
+  // Se a internet caiu no meio da verificação, ela fica parada: recomeça assim que a internet volta.
+  addEventListener("online", () => { if (id && !pedeToque && !turnstile.getResponse(id)) recomeca(); });
+
   async function pegaFicha() {
     await monta();
     if (usada) recomeca();
     let chances = 2;
     let mostrou = false;
-    for (let espera = 0; espera < 30_000;) {
+    let travou = 20_000; // com sinal ruim, ela pode parar sem avisar; menos que isso atrapalha o 3G lento
+    for (let espera = 0; espera < 40_000;) {
       const ficha = turnstile.getResponse(id);
       if (ficha) return ficha;
-      if (falhou) {
+      if (falhou || espera >= travou) {
         if (chances-- === 0) break;
         recomeca();
+        travou = Infinity;
       }
       if (pedeToque && !mostrou) {
         lugar.scrollIntoView({ block: "center" });
@@ -206,7 +251,7 @@ export function protecao(lugar, acao) {
       if (!pedeToque) espera += 150; // com a caixinha na tela o tempo não corre: a pessoa marca sem pressa
       await new Promise((passa) => setTimeout(passa, 150));
     }
-    throw new Error("Não deu para confirmar que você não é um robô. Recarregue a página ou abra o site em outro navegador.");
+    throw new Error("A verificação de segurança não terminou. Confira a internet e toque de novo. Se não der, abra o site em outro navegador.");
   }
 
   async function manda(rota, corpo, repete) {

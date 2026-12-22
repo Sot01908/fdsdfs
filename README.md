@@ -2,8 +2,8 @@
 
 Site para marcar horário com a Daiane.
 
-- **Cliente** (`/`): escolhe serviço, dia e hora, e se identifica só com nome e telefone. Em "Meus horários", consulta e cancela.
-- **Daiane** (`/painel`): entra com senha, vê os clientes de cada dia, chama no WhatsApp, cancela, e fecha ou libera a agenda (férias, folga, compromisso).
+- **Cliente** (`/`): escolhe serviço, dia e hora, e se identifica só com nome e telefone. Em "Meus horários", consulta e cancela. Quem marca para mais de uma pessoa no mesmo celular vê todas juntas.
+- **Daiane** (`/painel`): entra com senha e vê os clientes de cada dia. Marca quem liga ou chega sem hora, cancela e avisa no WhatsApp com o recado já escrito, e fecha ou libera a agenda (férias, folga, compromisso).
 
 ## Mudar preços, serviços e horários
 
@@ -43,20 +43,32 @@ O site pode mandar três mensagens sozinho, pelo caminho oficial da Meta, dona d
 
 Elas vêm **desligadas**, e o site só fala delas depois de ligadas. Para ligar:
 
-1. **Separe um número que não esteja no WhatsApp**, de preferência um chip novo. Um número já em uso teria que ser apagado do aplicativo antes, e as conversas iriam junto.
-2. **Crie o app.** Em [Meta for Developers](https://developers.facebook.com/apps), clique em **Create App**, escolha **Connect with customers through WhatsApp** e, no fim, clique em **Start using the API**. Abre a tela **API Setup**.
-3. **Crie a conta do WhatsApp e adicione o número** nessa tela. O número é confirmado com um código que chega por SMS ou ligação. Copie dali o **ID da conta** (*WhatsApp Business Account ID* ou *Messaging account ID*). Não é o *Phone number ID*.
-4. **Cadastre o cartão** nas [contas do WhatsApp da empresa](https://business.facebook.com/latest/settings/whatsapp_account). Sem ele, a Meta não entrega.
-5. **Gere a chave.** Em [Usuários do sistema](https://business.facebook.com/latest/settings/system_users), adicione um do tipo **Admin**. Em **Assign assets**, dê a ele o app, com **Manage app**. Depois clique em **Generate token**, escolha o app, a validade **sem vencimento** e as permissões `business_management`, `whatsapp_business_messaging` e `whatsapp_business_management`.
-6. **Guarde no Cloudflare**, do mesmo jeito da senha do painel, mais dois itens do tipo **Secret**: `WHATSAPP_CONTA`, com o ID do passo 3, e `WHATSAPP_TOKEN`, com a chave do passo 5.
-7. **Ligue.** No painel da Daiane, toque em **Ligar mensagens**. O site ativa o número e pede à Meta a aprovação dos textos, que costuma sair em minutos e leva no máximo um dia. Depois disso, as mensagens começam sozinhas.
+1. **Separe um chip novo**, com um número que não esteja no WhatsApp. Não o cadastre no aplicativo, nem no WhatsApp Business. Guarde o chip e mantenha a linha ativa: se precisar confirmar o número de novo, o código chega nele.
+2. **Entre na Meta.** Abra [Meta for Developers](https://developers.facebook.com/apps) com uma conta do Facebook e faça o cadastro de desenvolvedor.
+3. **Crie o app.** Clique em **Create App**, ponha um nome e o seu e-mail e escolha **Connect with customers through WhatsApp**. Depois escolha ou crie o **portfólio de negócios** da barbearia, com endereço no Brasil. Termine em **Create app** e clique em **Start using the API**. Abre a tela **API Setup**. Os botões podem aparecer em português.
+4. **Adicione o número do chip** nessa tela. A Meta já cria uma conta e um número **de teste**, que não servem. Ao criar a conta de verdade, escolha a moeda **real (BRL)** e o fuso de **São Paulo**: a moeda não muda depois. Confirme o número com o código que chega por SMS ou ligação e deixe-o escolhido em **From**. Só então copie o **ID da conta** (*Messaging account ID* ou *WhatsApp Business Account ID*). Não é o *Phone number ID*.
+5. **Confira se a moeda é o real e cadastre o cartão** nas [contas do WhatsApp da empresa](https://business.facebook.com/latest/settings/whatsapp_account). Sem ele, a Meta não entrega.
+6. **Preencha o perfil do número** no [Gerenciador do WhatsApp](https://business.facebook.com/latest/whatsapp_manager/): nome da barbearia, endereço, site e um telefone em que alguém responda. No começo, o cliente pode ver o número no lugar do nome, até a Meta aprovar o nome.
+7. **Gere a chave.** Em [Usuários do sistema](https://business.facebook.com/latest/settings/system_users), adicione um do tipo **Admin**. Em **Assign assets**, dê a ele o app, com **Manage app**. Depois clique em **Generate token**, escolha o app, a validade **sem vencimento** e as permissões `whatsapp_business_messaging` e `whatsapp_business_management`.
+8. **Guarde no Cloudflare**, do mesmo jeito da senha do painel, mais dois itens do tipo **Secret**: `WHATSAPP_CONTA`, com o ID do passo 4, e `WHATSAPP_TOKEN`, com a chave do passo 7.
+9. **Ligue.** No painel da Daiane, toque em **Ligar mensagens**. O site ativa o número e pede à Meta a aprovação dos textos, que costuma sair em minutos e leva no máximo um dia. Depois disso, as mensagens começam sozinhas.
+
+Teste antes de divulgar, de preferência com a barbearia fechada, porque quem marcar já recebe a mensagem de verdade:
+
+1. Quando o painel disser que estão ligadas, marque um horário com o seu celular. Confira nome, dia, hora e o botão da mensagem.
+2. Repita com um celular que nunca foi cadastrado na Meta. Se só o seu receber, a conta é a de teste ou falta publicar o app na Meta.
+3. Cancele um. Deixe o outro, para ver o lembrete 2 horas antes.
+
+Se algo sair errado, **Desligar mensagens** para tudo na hora.
 
 Bom saber:
 
-- **Quem faltar também é convidado depois de 15 dias**, porque o site não sabe quem veio. Para evitar, cancele o horário da pessoa no painel no mesmo dia.
-- **As respostas não são lidas por ninguém**, e a mensagem avisa isso.
+- **Quem faltar também é convidado depois de 15 dias**, a não ser que a Daiane toque em **Faltou** no painel, no mesmo dia.
+- **O painel avisa quando a Meta para tudo**: cartão, chave, conta ou texto. Mas o site não fica sabendo se uma mensagem deixou de chegar a uma pessoa, por exemplo porque ela não tem WhatsApp.
+- **As respostas não são lidas por ninguém**, e a mensagem avisa isso. Se alguém pedir para não receber mais convites, abra **Meus horários** no site, digite o nome e o celular da pessoa e toque em **Parar convites**.
+- **Trocou de número ou de conta?** Toque em **Desligar mensagens** e depois em **Ligar mensagens**.
+- Uma conta nova pode escrever para até 250 pessoas diferentes por dia, sem precisar verificar a empresa.
 - Os prazos (2 horas, 15 dias, 10h) ficam em [`src/config.js`](src/config.js) e os textos em [`src/whatsapp.js`](src/whatsapp.js). Ao mudar um texto já aprovado, mude também o `nome` dele, para a Meta aprovar o novo.
-- Se a Meta parar de aceitar os envios (cartão recusado, chave vencida, texto reprovado), o painel mostra o motivo, e o site deixa de prometer as mensagens.
 
 ### Link no WhatsApp
 
@@ -64,17 +76,29 @@ Quem recebe o link vê a imagem [`public/previa.png`](public/previa.png), com o 
 
 ### Publicar mudanças
 
-Para publicar sozinho a cada envio ao GitHub: em **agenda → Settings → Builds**, clique em **Connect** e escolha este repositório.
+O jeito mais fácil é uma vez só: em **agenda → Settings → Builds**, clique em **Connect** e escolha este repositório. Daí em diante, tudo o que for para o GitHub vai para o ar sozinho.
 
-Ou pelo terminal:
+Ou pelo terminal, depois de `npm install`:
 
-```bash
-npx wrangler login
-```
+1. Confira se está tudo funcionando:
 
-```bash
-npm run deploy
-```
+   ```bash
+   npm test
+   ```
+
+2. Entre na sua conta do Cloudflare (só na primeira vez):
+
+   ```bash
+   npx wrangler login
+   ```
+
+3. Publique:
+
+   ```bash
+   npm run deploy
+   ```
+
+4. Abra o site no celular, marque um horário e cancele. Se deu certo, está no ar.
 
 ## Rodar no seu computador
 
@@ -98,4 +122,6 @@ npm test
 
 - **Entrar com nome e telefone é prático, mas não é uma senha.** Quem souber os dois consegue ver e cancelar os horários daquela pessoa. Por isso o painel, que mostra o telefone de todo mundo, pede senha.
 - Dois clientes nunca ficam com o mesmo horário: o banco confere e grava num comando só.
+- Se a internet cair bem na hora de marcar, é só tocar em **Marcar horário** de novo: o horário não é marcado duas vezes.
 - Cada telefone pode ter até 3 horários futuros.
+- Feito para iPhone com iOS 14, Chrome 86 e Samsung Internet 14, ou mais novos. Em celular mais antigo, a página avisa e sugere outro.

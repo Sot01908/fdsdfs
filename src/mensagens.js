@@ -74,11 +74,13 @@ const autoriza = (db, telefone, convite) => {
   ).bind(telefone, escolha ?? 0, agora(config.fuso), escolha).run();
 };
 
-export const querConvite = async (db, telefone) =>
-  Boolean(await db.prepare("SELECT 1 FROM autorizacoes WHERE telefone = ? AND convite = 1").bind(telefone).first());
+const DESSES = "telefone IN (SELECT value FROM json_each(?))";
 
-export const paraConvites = (db, telefone) =>
-  db.prepare("UPDATE autorizacoes SET convite = 0 WHERE telefone = ?").bind(telefone).run();
+export const querConvite = async (db, telefones) =>
+  Boolean(await db.prepare(`SELECT 1 FROM autorizacoes WHERE convite = 1 AND ${DESSES}`).bind(JSON.stringify(telefones)).first());
+
+export const paraConvites = (db, telefones) =>
+  db.prepare(`UPDATE autorizacoes SET convite = 0 WHERE ${DESSES}`).bind(JSON.stringify(telefones)).run();
 
 // ---------- Envio ----------
 
@@ -92,6 +94,7 @@ const valores = ({ nome, inicio, servico }) => ({
   servico,
 });
 
+/** Devolve `false` se o problema é da conta inteira e não adianta tentar as outras mensagens. */
 async function manda(env, db, estado, tipo, agendamento) {
   const { id, telefone } = agendamento;
   // Reservar antes de enviar impede que dois processos mandem a mesma mensagem.
@@ -107,18 +110,22 @@ async function manda(env, db, estado, tipo, agendamento) {
     tipo, CONFIRMACOES_POR_DIA.total, telefone, CONFIRMACOES_POR_DIA.telefone, agora(config.fuso, -UM_DIA),
     TENTATIVAS,
   ).run();
-  if (!reserva.meta.changes) return;
+  if (!reserva.meta.changes) return true;
 
-  let erro = "";
+  let falha = null;
   try {
     await envia(env, estado.numero.id, tipo, telefone, valores(agendamento));
-  } catch (falha) {
-    erro = falha.message;
-    console.error(`WhatsApp: a mensagem não saiu (${tipo}):`, erro);
-    if (falha.semAcesso) await guarda(db, { problema: erro }); // o site para de prometer até isso ser resolvido
+  } catch (erro) {
+    falha = erro;
+    console.error(`WhatsApp: a mensagem não saiu (${tipo}):`, erro.message);
+    if (erro.semAcesso) await guarda(db, { problema: erro.message }); // o site para de prometer até isso ser resolvido
   }
-  await db.prepare("UPDATE mensagens SET estado = ?, erro = ? WHERE agendamento = ? AND tipo = ?")
-    .bind(erro ? "falhou" : "enviada", erro, id, tipo).run();
+  // Se a culpa não é da mensagem, a tentativa não conta: ela espera até sair ou passar da hora.
+  // Sem resposta, ela pode ter saído, e repetir incomoda o cliente: fica só mais uma tentativa.
+  const devolve = falha?.semAcesso || falha?.passageiro ? 1 : 0;
+  await db.prepare("UPDATE mensagens SET estado = ?, erro = ?, tentativas = MAX(tentativas - ?, ?) WHERE agendamento = ? AND tipo = ?")
+    .bind(falha ? "falhou" : "enviada", falha?.message ?? "", devolve, falha?.semResposta ? TENTATIVAS - 1 : 0, id, tipo).run();
+  return !falha?.semAcesso;
 }
 
 /** Guarda a autorização de quem acabou de marcar e manda a confirmação. Se falhar, o relógio tenta de novo. */
@@ -179,7 +186,7 @@ export async function rodaRelogio(env, db) {
   let vagas = ENVIOS_POR_RODADA;
   for (const [tipo, fila] of filas) {
     for (const agendamento of (await todos(fila(db))).slice(0, vagas)) {
-      await manda(env, db, estado, tipo, agendamento);
+      if (!await manda(env, db, estado, tipo, agendamento)) return;
       vagas--;
     }
   }

@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#0a0a0a">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="modulepreload" href="/comum.js">
   <link rel="stylesheet" href="/estilo.css">
   <script type="module" src="/painel.js"></script>
@@ -17,6 +18,11 @@
     <a href="/" aria-label="Ir para o site"><img src="/logo.svg" alt="Brooklyn Barbearia" width="3725" height="1705"></a>
     <button class="botao" id="sair" type="button" hidden>Sair</button>
   </header>
+
+  <div class="painel senha" id="abrindo" role="status">
+    <p>Abrindo a agenda…</p>
+    <p class="demorou">Está demorando. <a href="/painel">Carregue a página de novo</a>. Se não abrir, atualize o navegador ou use outro celular.</p>
+  </div>
 
   <main class="painel senha" id="entrada" hidden>
     <form id="entrar">
@@ -33,19 +39,29 @@
   </main>
 
   <main class="painel" id="painel" hidden>
+    <section class="agenda" id="agenda" aria-live="polite">
+      <header>
+        <h1 id="titulo-dia"></h1>
+        <p id="contagem"></p>
+        <p id="sem-internet" role="status"></p>
+        <div class="acoes">
+          <button class="botao seta" id="dia-antes" type="button" aria-label="Dia anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button class="botao seta" id="dia-depois" type="button" aria-label="Próximo dia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button class="botao" id="abrir-novo" type="button">Marcar cliente</button>
+        </div>
+      </header>
+      <div class="avisar" id="avisar" hidden>
+        <h2>Falta avisar</h2>
+        <ul class="lista" id="avisar-lista"></ul>
+      </div>
+      <ul class="lista" id="lista"></ul>
+      <p class="erro" id="erro" role="alert"></p>
+    </section>
+
     <fieldset>
       <legend>Dias</legend>
       <div class="calendario" id="dias"></div>
     </fieldset>
-
-    <section class="agenda" aria-live="polite">
-      <header>
-        <h1 id="titulo-dia"></h1>
-        <p id="contagem"></p>
-      </header>
-      <ul class="lista" id="lista"></ul>
-      <p class="erro" id="erro" role="alert"></p>
-    </section>
 
     <div class="ajustes">
       <form class="bloqueio" id="bloquear">
@@ -63,9 +79,15 @@
           <input id="motivo" maxlength="60" placeholder="Férias">
         </label>
         <p class="erro" id="bloquear-erro" role="alert"></p>
-        <p id="bloquear-ok" role="status"></p>
         <button class="botao forte">Fechar a agenda</button>
+        <div id="fechou" role="status"></div>
       </form>
+
+      <section id="fechamentos" hidden>
+        <h2>Próximos fechamentos</h2>
+        <ul class="lista" id="fechamentos-lista"></ul>
+        <p class="erro" id="fechamentos-erro" role="alert"></p>
+      </section>
 
       <section class="mensagens" id="zap" hidden>
         <h2>Mensagens no WhatsApp</h2>
@@ -77,5 +99,27 @@
       </section>
     </div>
   </main>
+
+  <dialog id="novo" aria-labelledby="novo-titulo">
+    <div class="cabeca">
+      <h2 id="novo-titulo">Marcar cliente</h2>
+      <button class="botao" id="fechar-novo" type="button">Fechar</button>
+    </div>
+    <form id="marcar" novalidate>
+      <p class="data" id="novo-dia"></p>
+      <label class="campo">Serviço <select id="novo-servico"></select></label>
+      <div class="dupla">
+        <label class="campo">Horário <select id="novo-hora"></select></label>
+        <label class="campo" id="campo-outra" hidden>Que horas? <input id="novo-outra" type="time"></label>
+      </div>
+      <label class="campo">Nome <input id="novo-nome" autocomplete="off" maxlength="60" enterkeyhint="next"></label>
+      <label class="campo">Telefone com DDD (opcional)
+        <input id="novo-telefone" type="tel" autocomplete="off" placeholder="(35) 90000-0000" enterkeyhint="done">
+      </label>
+      <p class="apoio">Com o telefone, o cliente vê e cancela o horário pelo site.</p>
+      <p class="erro" id="novo-erro" role="alert"></p>
+      <button class="botao forte">Marcar</button>
+    </form>
+  </dialog>
 </body>
 </html>

@@ -76,10 +76,10 @@ export function horariosLivres(config, data, minutos, ocupados, aPartirDe) {
 const DDD = "1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9]";
 const TELEFONE = new RegExp(`^(${DDD})(9\\d{8}|[2-5]\\d{7})$`);
 
-/** Só os dígitos com DDD, sem o 55. Devolve null se não parecer um telefone. */
+/** Só os dígitos com DDD, sem o 55 e sem o zero de "035". Devolve null se não parecer um telefone. */
 export function limpaTelefone(texto) {
-  let n = String(texto ?? "").replace(/\D/g, "");
-  if (n.length > 11 && n.startsWith("55")) n = n.slice(2);
+  let n = String(texto ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  if (n.length > 11 && n.startsWith("55")) n = n.slice(2).replace(/^0+/, "");
   return TELEFONE.test(n) ? n : null;
 }
 

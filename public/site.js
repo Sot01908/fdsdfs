@@ -1,6 +1,6 @@
 import {
-  $, api, aplicaMascara, cria, dataLonga, diaEMes, horas, leCliente, listaExpediente, mascara, montaCalendario, ocupado, protecao,
-  vespera,
+  $, api, aplicaMascara, botaoDe, cria, dataLonga, diaEMes, guardado, horas, leCliente, listaExpediente, mascara, montaCalendario,
+  ocupado, protecao, vespera,
 } from "./comum.js";
 
 const reais = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -11,21 +11,20 @@ const escolha = { servico: null, data: null, hora: null };
 const roboMarcar = protecao($("robo-marcar"), "marcar");
 const roboMeus = protecao($("robo-meus"), "meus");
 
-// ---------- Cliente lembrado neste aparelho ----------
+// ---------- Clientes lembrados neste aparelho ----------
 
-const cliente = {
-  le() {
-    try { return JSON.parse(localStorage.getItem("cliente")); } catch { return null; }
-  },
-  guarda(c) {
-    try { localStorage.setItem("cliente", JSON.stringify(c)); } catch { /* navegação privada: segue sem lembrar */ }
-    preencheDados(c);
-  },
-  esquece() {
-    try { localStorage.removeItem("cliente"); } catch { /* idem */ }
-    preencheDados({ nome: "", telefone: "" });
-  },
-};
+const primeiroNome = (nome) => nome.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(" ")[0];
+const mesmaPessoa = (a, b) => a.telefone === b.telefone && primeiroNome(a.nome) === primeiroNome(b.nome);
+
+/** O último que marcou e, em `outros`, até quatro que marcaram antes no mesmo aparelho, como pai e filho. */
+const lembrado = guardado("localStorage", "cliente");
+
+function lembra(novo) {
+  const antes = lembrado.le();
+  const outros = antes ? [antes, ...(antes.outros ?? [])].filter((p) => !mesmaPessoa(p, novo)) : [];
+  lembrado.guarda({ ...novo, outros: outros.slice(0, 4).map(({ nome, telefone }) => ({ nome, telefone })) });
+  preencheDados(novo);
+}
 
 function preencheDados({ nome, telefone, convite = false }) {
   for (const prefixo of ["", "login-"]) {
@@ -63,7 +62,7 @@ function mostraDias() {
   montaCalendario($("dias"), agenda.expediente, agenda.dias, (dia, mes) => {
     const vago = livresEm(dia).length > 0;
     const estado = vago ? "" : dia.fechado ? ", fechado" : ", sem horário";
-    const el = opcao("dia", "dia", dia.data, dia.data === escolha.data, dataLonga(dia.data) + estado,
+    const el = opcao(vago ? "dia" : "dia parado", "dia", dia.data, dia.data === escolha.data, dataLonga(dia.data) + estado,
       () => { escolha.data = dia.data; escolha.hora = null; mostraHoras(); },
       cria("b", {}, String(Number(dia.data.slice(8)))));
     if (mes) el.append(cria("small", {}, mes));
@@ -92,7 +91,7 @@ function mostraHoras() {
 }
 
 function mostraResumo() {
-  $("erro").textContent = "";
+  $("erro").textContent = $("erro-hora").textContent = "";
   $("resumo").textContent = escolha.hora
     ? `${servicoAtual().nome}, ${dataLonga(escolha.data)}, às\u00a0${escolha.hora}. ${reais(servicoAtual().preco)}`
     : "";
@@ -115,10 +114,12 @@ function mostraAvisos() {
     const diaInteiro = a.inicio.endsWith("00:00") && a.fim.endsWith("00:00");
     if (!diaInteiro) return `${a.motivo}: fechado em ${diaEMes(de)}, das ${a.inicio.slice(11)} às ${a.fim.slice(11)}.`;
     const ate = vespera(a.fim);
-    return de === ate ? `${a.motivo}: fechado em ${diaEMes(de)}.` : `${a.motivo}: fechado de ${diaEMes(de)} a ${diaEMes(ate)}.`;
+    if (de === ate) return `${a.motivo}: fechado em ${diaEMes(de)}.`;
+    const volta = agenda.dias.find((d) => d.data > ate && Object.values(d.livres).some((l) => l.length));
+    return `${a.motivo}: fechado de ${diaEMes(de)} a ${diaEMes(ate)}.${volta ? ` Já dá para marcar a partir de ${diaEMes(volta.data)}.` : ""}`;
   });
   $("aviso").textContent = textos.join(" ");
-  $("aviso").hidden = !textos.length;
+  $("aviso").hidden = !textos.length || !$("pronto").hidden; // com o comprovante na tela, "fechado" confundiria
 }
 
 async function carrega() {
@@ -152,14 +153,9 @@ async function comeca() {
 
 $("marcar").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const erro = $("erro");
-  erro.textContent = "";
-  if (!escolha.hora) {
-    erro.textContent = "Escolha um horário.";
-    document.querySelector("#horas input")?.focus();
-    return;
-  }
-  const quem = leCliente($("nome"), $("telefone"), erro);
+  $("erro").textContent = $("erro-hora").textContent = "";
+  if (!escolha.hora) return pedeHora("Escolha um horário.");
+  const quem = leCliente($("nome"), $("telefone"), $("erro"));
   if (!quem) return;
 
   await ocupado($("confirmar"), async () => {
@@ -168,24 +164,34 @@ $("marcar").addEventListener("submit", async (e) => {
       const { agendamento, cliente: salvo, whatsapp } = await roboMarcar.envia("marcar", {
         ...quem, ...escolha, convite, whatsapp: Boolean(agenda.whatsapp),
       });
-      cliente.guarda({ ...salvo, convite: $("convite").checked });
+      lembra({ ...salvo, convite: $("convite").checked });
       $("pronto-hora").textContent = agendamento.inicio.slice(11);
       $("pronto-data").textContent = dataLonga(agendamento.inicio);
-      $("pronto-detalhe").textContent = `${agendamento.servico} com a Daiane, em nome de ${salvo.nome}.`
+      $("pronto-detalhe").textContent = `${agendamento.servico} com a Daiane, em nome de ${salvo.nome}. ${reais(servicoAtual().preco)}.`
         + (whatsapp ? " A confirmação chega no seu WhatsApp em instantes." : "");
       escolha.hora = null;
       $("marcar").hidden = true;
       $("pronto").hidden = false;
+      mostraAvisos();
       $("pronto-titulo").focus();
       $("pronto").scrollIntoView({ block: "center" });
       carrega().catch(() => {});
     } catch (falha) {
       // Alguém pode ter pegado o horário: atualiza a agenda antes de mostrar o motivo.
       if (falha.status === 409) await carrega().catch(() => {});
-      erro.textContent = falha.message;
+      if (falha.caiu) $("erro").textContent = "A internet caiu. Toque em Marcar horário de novo: se já tiver marcado, não marca duas vezes.";
+      else if (escolha.hora) $("erro").textContent = falha.message;
+      else pedeHora(falha.message);
     }
   });
 });
+
+/** Mostra o recado junto dos horários, que ficam longe do botão. */
+function pedeHora(recado) {
+  $("erro-hora").textContent = recado;
+  document.querySelector("#horas input")?.focus({ preventScroll: true });
+  $("titulo-horas").scrollIntoView({ block: "center" });
+}
 
 // Já vai conferindo que é gente enquanto a pessoa escolhe, para ela não esperar no fim.
 for (const quando of ["change", "focusin"]) $("marcar").addEventListener(quando, roboMarcar.prepara);
@@ -194,6 +200,7 @@ $("meus").addEventListener("focusin", roboMeus.prepara);
 $("marcar-outro").addEventListener("click", () => {
   $("pronto").hidden = true;
   $("marcar").hidden = false;
+  mostraAvisos();
   $("marcar").scrollIntoView();
 });
 
@@ -203,17 +210,17 @@ let meus = { agendamentos: [], convite: false };
 
 /** Sem a resposta em mãos, busca no site. */
 async function mostraMeus(resposta) {
-  const quem = cliente.le();
+  const quem = lembrado.le();
   $("login").hidden = Boolean(quem);
   $("logado").hidden = !quem;
   if (!quem) return;
-  $("quem").textContent = `${quem.nome}, ${mascara(quem.telefone)}`;
-  $("lista-erro").textContent = "";
+  $("quem").replaceChildren(...[quem, ...(quem.outros ?? [])].map((p) => cria("span", {}, `${p.nome}, ${mascara(p.telefone)}`)));
+  $("lista-erro").textContent = $("lista-ok").textContent = "";
   $("convites").hidden = true;
   if (!resposta) $("lista").replaceChildren(cria("li", {}, "Buscando seus horários…"));
   try {
     meus = resposta ?? await roboMeus.envia("meus-horarios", quem);
-    mostraLista(quem);
+    mostraLista();
     $("convites-texto").textContent = "Você recebe um convite no WhatsApp para cortar de novo.";
     $("convites").hidden = !meus.convite;
     $("parar").hidden = false;
@@ -224,32 +231,39 @@ async function mostraMeus(resposta) {
 }
 
 $("parar").addEventListener("click", () => ocupado($("parar"), async () => {
-  $("lista-erro").textContent = "";
+  $("lista-erro").textContent = $("lista-ok").textContent = "";
   try {
-    await roboMeus.envia("parar-convites", cliente.le());
-    cliente.guarda({ ...cliente.le(), convite: false });
+    await roboMeus.envia("parar-convites", lembrado.le());
+    lembra({ ...lembrado.le(), convite: false });
     $("convites-texto").textContent = "Pronto. Você não vai mais receber convites.";
     $("parar").hidden = true;
   } catch (erro) { $("lista-erro").textContent = erro.message; }
 }));
 
-function mostraLista(quem) {
+function mostraLista() {
+  const varios = Boolean(lembrado.le()?.outros?.length);
   $("lista").replaceChildren(...(meus.agendamentos.length
-    ? meus.agendamentos.map((a) => itemMarcado(a, quem))
+    ? meus.agendamentos.map((a) => itemMarcado(a, varios))
     : [cria("li", {}, "Nenhum horário marcado com esse nome e telefone.")]));
 }
 
-function itemMarcado(a, quem) {
+function itemMarcado(a, varios) {
   const item = cria("li");
-  const texto = cria("div", { class: "texto" }, cria("b", {}, `${dataLonga(a.inicio)}, às\u00a0${a.inicio.slice(11)}`), a.servico);
+  const texto = cria("div", { class: "texto" },
+    cria("b", {}, `${dataLonga(a.inicio)}, às\u00a0${a.inicio.slice(11)}`),
+    varios ? `${a.servico}, em nome de ${a.nome}` : a.servico);
   const pede = cria("button", { class: "botao", type: "button", onclick: () => pergunta() }, "Cancelar");
   const pergunta = () => {
     const sim = cria("button", { class: "botao", type: "button" }, "Sim, cancelar");
     sim.addEventListener("click", () => ocupado(sim, async () => {
+      $("lista-erro").textContent = $("lista-ok").textContent = "";
       try {
-        await roboMeus.envia("cancelar", { ...quem, id: a.id });
+        await roboMeus.envia("cancelar", { nome: a.nome, telefone: a.telefone, id: a.id }).catch((erro) => {
+          if (erro.status !== 404) throw erro; // 404: já não está marcado, porque a internet caiu depois de cancelar
+        });
         meus.agendamentos = meus.agendamentos.filter((outro) => outro.id !== a.id);
-        mostraLista(quem);
+        mostraLista();
+        $("lista-ok").textContent = "Horário cancelado.";
         carrega().catch(() => {});
       } catch (erro) { $("lista-erro").textContent = erro.message; }
     }));
@@ -266,17 +280,21 @@ $("abrir-meus").addEventListener("click", abreMeus);
 $("ver-meus").addEventListener("click", abreMeus);
 $("fechar-meus").addEventListener("click", () => $("meus").close());
 $("meus").addEventListener("click", (e) => { if (e.target === $("meus")) $("meus").close(); });
-$("sair").addEventListener("click", () => { cliente.esquece(); mostraMeus(); });
+$("sair").addEventListener("click", () => {
+  lembrado.apaga();
+  preencheDados({ nome: "", telefone: "" });
+  mostraMeus();
+});
 
 $("login").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("login-erro").textContent = "";
   const quem = leCliente($("login-nome"), $("login-telefone"), $("login-erro"));
   if (!quem) return;
-  await ocupado(e.submitter, async () => {
+  await ocupado(botaoDe(e), async () => {
     try {
       const resposta = await roboMeus.envia("meus-horarios", quem);
-      cliente.guarda({ ...resposta.cliente, convite: resposta.convite });
+      lembra({ ...resposta.cliente, convite: resposta.convite });
       mostraMeus(resposta);
     } catch (erro) { $("login-erro").textContent = erro.message; }
   });
@@ -286,21 +304,20 @@ $("login").addEventListener("submit", async (e) => {
 
 aplicaMascara($("telefone"));
 aplicaMascara($("login-telefone"));
-const lembrado = cliente.le();
-if (lembrado) preencheDados(lembrado);
+if (lembrado.le()) preencheDados(lembrado.le());
 $("recarregar").addEventListener("click", comeca);
 
 /** Os botões das mensagens do WhatsApp abrem o site direto nos horários da pessoa. */
 function abrePeloLink() {
-  if (location.hash !== "#meus") return;
+  if (!location.hash.startsWith("#meus")) return; // o Instagram e o Facebook podem pôr um código no fim do link
   history.replaceState(null, "", location.pathname); // recarregar a página não abre de novo
   if (!$("meus").open) abreMeus();
 }
 addEventListener("hashchange", abrePeloLink);
 abrePeloLink();
 
-// Quem deixa a página aberta e volta depois vê a agenda atual.
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && agenda) carrega().catch(() => {});
-});
+// Quem deixa a página aberta e volta depois, ou fica sem internet por um tempo, vê a agenda atual.
+const atualiza = () => { if (document.visibilityState === "visible" && agenda) carrega().catch(() => {}); };
+document.addEventListener("visibilitychange", atualiza);
+addEventListener("online", atualiza);
 comeca();

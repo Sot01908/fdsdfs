@@ -51,7 +51,10 @@ test("abre só de terça a sábado", () => {
 });
 
 test("telefone aceita formatos comuns e recusa lixo", () => {
-  for (const t of ["(35) 99123-4567", "35991234567", "+55 35 99123-4567"]) assert.equal(limpaTelefone(t), "35991234567");
+  for (const t of ["(35) 99123-4567", "35991234567", "+55 35 99123-4567", "035 99123-4567", "+55 (035) 99123-4567"]) {
+    assert.equal(limpaTelefone(t), "35991234567");
+  }
+  assert.equal(limpaTelefone("055 99123-4567"), "55991234567", "55 também é DDD, em Santa Maria");
   assert.equal(limpaTelefone("(35) 3531-1234"), "3535311234");
   for (const t of ["", "991234567", "00000000000", "35 1234", null]) assert.equal(limpaTelefone(t), null);
 });

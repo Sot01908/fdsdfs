@@ -16,6 +16,7 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="preload" href="/fontes/archivo-2.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Pede a agenda junto com a página: na internet lenta, os horários aparecem cerca de 1 segundo antes. -->
   <link rel="modulepreload" href="/comum.js">
@@ -39,6 +40,7 @@
     <div id="carregando" role="status">
       <p>Carregando os horários…</p>
       <button class="botao" id="recarregar" type="button" hidden>Tentar de novo</button>
+      <p class="demorou">Está demorando. <a href="/">Carregue a página de novo</a>. Se não abrir, atualize o navegador ou use outro celular.</p>
     </div>
 
     <form class="marcar" id="marcar" novalidate hidden>
@@ -52,6 +54,7 @@
       </fieldset>
       <fieldset>
         <legend id="titulo-horas">Escolha o horário</legend>
+        <p class="erro" id="erro-hora" role="alert"></p>
         <div id="horas"></div>
       </fieldset>
       <fieldset>
@@ -117,6 +120,7 @@
     <div id="logado" hidden>
       <p id="quem"></p>
       <ul class="lista" id="lista"></ul>
+      <p id="lista-ok" role="status"></p>
       <div class="convites" id="convites" hidden>
         <p class="apoio" id="convites-texto" role="status"></p>
         <button class="botao" id="parar" type="button">Parar convites</button>

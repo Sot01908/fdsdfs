@@ -104,7 +104,10 @@ test("os problemas mais prováveis aparecem em português", async () => {
   site.env.WHATSAPP_CONTA = "999";
   assert.match((await aperta(true)).erro, /WHATSAPP_CONTA/);
 
-  comChaves();
+  comChaves(); // resposta que a Meta dá a quem cola o ID do número no lugar do ID da conta
+  meta.falha = () => erro(100, "(#100) Tried accessing nonexisting field (phone_numbers)");
+  assert.match((await aperta(true)).erro, /WHATSAPP_CONTA/);
+
   meta.falha = (caminho) => caminho.endsWith("/register") && erro(133016);
   assert.match((await aperta(true)).erro, /Espere 3 dias/);
   assert.equal((await noPainel()).ligado, false);
@@ -112,6 +115,46 @@ test("os problemas mais prováveis aparecem em português", async () => {
   meta.falha = null;
   meta.numero = null;
   assert.match((await aperta(true)).erro, /ainda não tem número/);
+});
+
+test("escolhe o número de verdade, não o de teste da Meta nem um banido", async () => {
+  comChaves();
+  site.env.WHATSAPP_CONTA = " 1234567890\n"; // copiado com espaço
+  meta.outrosNumeros = [
+    { id: "1", display_phone_number: "+1 555-178-3881", status: "CONNECTED" },
+    { id: "2", display_phone_number: "+55 35 98888-0000", status: "BANNED" },
+  ];
+  assert.equal((await aperta(true)).status, 200);
+  assert.equal(meta.ativacoes, 1);
+  assert.equal((await noPainel()).numero, "+55 35 99999-0000");
+
+  await aperta(false); // e continua com ele depois de ativado, mesmo que apareça outro
+  meta.outrosNumeros.push({ id: "3", display_phone_number: "+55 35 97777-0000", status: "PENDING" });
+  assert.equal((await aperta(true)).status, 200);
+  assert.equal((await noPainel()).numero, "+55 35 99999-0000");
+});
+
+test("número sem ligação por central (SIP) não conta como conta bloqueada", async () => {
+  comChaves();
+  // Exemplo da documentação da Meta: "BLOCKED" no geral, com todos os itens liberados para mensagens.
+  meta.saude = {
+    can_send_message: "BLOCKED",
+    entities: [{
+      entity_type: "PHONE_NUMBER", can_send_message: "AVAILABLE", can_receive_call_sip: "BLOCKED",
+      errors: [{ error_code: 138024, error_description: "WhatsApp Business calling cannot use SIP because it is not enabled" }],
+    }],
+  };
+  await aperta(true);
+  assert.equal((await noPainel()).problema, "");
+  assert.ok(await promessa());
+
+  // Se a conta estiver mesmo presa, o painel conta o motivo de verdade, não o das ligações.
+  const [item] = meta.saude.entities;
+  item.can_send_message = "BLOCKED";
+  item.errors.push({ error_code: 131042, error_description: "Payment" });
+  relogio("2027-01-10 13:00");
+  await rodada();
+  assert.match((await noPainel()).problema, /forma de pagamento/);
 });
 
 test("conta bloqueada para de prometer, e volta sozinha quando resolve", async () => {
@@ -165,7 +208,7 @@ test("quem marca recebe a confirmação na hora", async () => {
   await ligado();
   assert.equal((await marca(JOAO, { servico: "corte-barba" })).whatsapp, true);
   assert.equal(meta.enviadas.length, 1);
-  assert.equal(meta.enviadas[0].para, "5535991234567");
+  assert.equal(meta.enviadas[0].para, "+5535991234567");
   assert.equal(meta.enviadas[0].texto, [
     "Oi, João! Seu horário na Brooklyn Barbearia está marcado:",
     "",
@@ -174,8 +217,9 @@ test("quem marca recebe a confirmação na hora", async () => {
     "",
     "Se não puder vir, cancele pelo site. Assim o horário fica livre para outra pessoa.",
   ].join("\n"));
+  assert.equal((await marca(JOAO, { servico: "corte-barba" })).whatsapp, true); // a internet caiu, e a pessoa tocou de novo
   await rodada();
-  assert.equal(meta.enviadas.length, 1, "o relógio não repete");
+  assert.equal(meta.enviadas.length, 1, "não repete");
 });
 
 test("não manda para quem não viu o aviso nem para telefone fixo", async () => {
@@ -193,10 +237,10 @@ test("o nome não leva link nem recado para o WhatsApp dos outros", async () => 
   assert.match(meta.enviadas[0].texto, /^Oi, Ganhe! Seu/);
 });
 
-test("se a Meta falhar na hora, o relógio tenta mais duas vezes", async () => {
+test("se a Meta recusar a mensagem, o relógio tenta mais duas vezes", async () => {
   await ligado();
   let tentativas = 0;
-  meta.falha = (caminho) => caminho.endsWith("/messages") && ++tentativas && erro(131000, "Something went wrong");
+  meta.falha = (caminho) => caminho.endsWith("/messages") && ++tentativas && erro(131026, "Message undeliverable");
   assert.equal((await marca(JOAO)).status, 201, "o horário fica marcado mesmo assim");
   assert.equal((await noPainel()).falhas.total, 1);
   for (let i = 0; i < 4; i++) await rodada();
@@ -206,7 +250,54 @@ test("se a Meta falhar na hora, o relógio tenta mais duas vezes", async () => {
   meta.falha = null;
   await rodada();
   await rodada();
-  assert.deepEqual(meta.enviadas.map((m) => m.para), ["5535988887777"], "a do João já tinha gastado as três tentativas");
+  assert.deepEqual(meta.enviadas.map((m) => m.para), ["+5535988887777"], "a do João já tinha gastado as três tentativas");
+});
+
+test("com a Meta fora do ar, a mensagem espera sem gastar tentativa", async () => {
+  await ligado();
+  let tentativas = 0;
+  meta.falha = (caminho) => caminho.endsWith("/messages") && ++tentativas && erro(131016, "Service unavailable");
+  await marca(JOAO);
+  for (let i = 0; i < 5; i++) await rodada();
+  assert.equal(tentativas, 6);
+  meta.falha = null;
+  await rodada();
+  assert.deepEqual(quais(), ["horario_marcado"]);
+});
+
+test("se a Meta não responder, a mensagem pode ter saído: tenta só mais uma vez", async () => {
+  await ligado();
+  let tentativas = 0;
+  meta.falha = (caminho) => {
+    if (!caminho.endsWith("/messages")) return;
+    tentativas++;
+    throw new DOMException("The operation timed out", "TimeoutError");
+  };
+  await marca(JOAO);
+  assert.match((await noPainel()).falhas.motivo, /não respondeu/);
+  for (let i = 0; i < 4; i++) await rodada();
+  assert.equal(tentativas, 2);
+});
+
+test("problema na conta para a fila na primeira mensagem, e nenhuma se perde", async () => {
+  await ligado();
+  for (const [quem, hora] of [[JOAO, "14:30"], [ANA, "15:05"], [{ nome: "Bia", telefone: "(35) 97777-6666" }, "15:40"]]) {
+    await marca(quem, { hora });
+  }
+  relogio(`${TERCA} 13:40`); // falta 1 hora ou mais para os três, e nenhum lembrete saiu
+  meta.enviadas = [];
+  let tentativas = 0;
+  meta.falha = (caminho) => caminho.endsWith("/messages") && ++tentativas && erro(131042, "Business eligibility payment issue");
+  for (const vez of [1, 2, 3]) { // o cartão demorou para ser arrumado
+    await rodada();
+    assert.equal(tentativas, vez);
+  }
+  assert.equal(await promessa(), null);
+  assert.match((await noPainel()).problema, /forma de pagamento/);
+
+  meta.falha = null; // arrumaram o cartão
+  await rodada();
+  assert.deepEqual(quais(), ["lembrete_2h", "lembrete_2h"], "o das 14:30 já passou da hora: falta menos de 1 hora");
 });
 
 test("chave recusada no envio desliga a promessa do site", async () => {
@@ -216,7 +307,13 @@ test("chave recusada no envio desliga a promessa do site", async () => {
   assert.equal(await promessa(), null);
   assert.match((await noPainel()).problema, /recusou a chave/);
 
-  comChaves(); // trocaram a chave no Cloudflare
+  comChaves(); // a chave de antes não tinha permissão para enviar
+  relogio("2027-01-10 12:05");
+  meta.falha = (caminho) => caminho.endsWith("/messages") && erro(131005, "(#131005) Access denied");
+  await rodada();
+  assert.match((await noPainel()).problema, /recusou a chave/);
+
+  meta.falha = null; // trocaram a chave no Cloudflare
   relogio("2027-01-10 12:10");
   await rodada();
   assert.deepEqual(quais(), ["horario_marcado"], "a confirmação que faltava sai");
@@ -279,7 +376,7 @@ test("quem marca em cima da hora só recebe a confirmação", async () => {
   await marca(ANA, { hora: "15:05" }); // falta mais de 3
   meta.enviadas.length = 0;
   for (const hora of ["12:31", "13:06"]) { relogio(`${TERCA} ${hora}`); await rodada(); }
-  assert.deepEqual(meta.enviadas.map((m) => m.para), ["5535988887777"]);
+  assert.deepEqual(meta.enviadas.map((m) => m.para), ["+5535988887777"]);
 });
 
 test("horário cancelado, pelo cliente ou pela Daiane, não gera lembrete", async () => {
@@ -309,7 +406,7 @@ test("15 dias depois do corte, quem pediu recebe o convite, uma vez só", async 
   await marca(ANA, { hora: "15:05", convite: false });
   assert.deepEqual(await convidados("2027-01-26 10:00"), [], "ainda faltava um dia");
   assert.deepEqual(await convidados("2027-01-27 09:55"), [], "só a partir das 10h");
-  assert.deepEqual(await convidados(), ["5535991234567"]);
+  assert.deepEqual(await convidados(), ["+5535991234567"]);
   assert.equal(meta.enviadas[0].texto, [
     "Oi, João! Faz 15 dias que você cortou o cabelo na Brooklyn Barbearia.",
     "",
@@ -327,7 +424,7 @@ test("quem já marcou ou já cortou de novo não recebe convite", async () => {
   await marca(JOAO, { data: "2027-01-21" }); // cortou de novo no dia 21
   await marca(ANA, { data: "2027-01-29", servico: "barba" }); // tem barba marcada para o dia 29
   assert.deepEqual(await convidados(), []);
-  assert.deepEqual(await convidados("2027-02-05 10:00"), ["5535991234567"], "os 15 dias contam do último corte");
+  assert.deepEqual(await convidados("2027-02-05 10:00"), ["+5535991234567"], "os 15 dias contam do último corte");
 });
 
 test("só corte de cabelo conta, e quem não cortou não é convidado", async () => {
@@ -340,7 +437,7 @@ test("sem a caixinha na tela, vale a escolha anterior; desmarcar vale na hora", 
   await ligado();
   await marca(JOAO, { convite: true });
   await marca(JOAO, { hora: "15:05", servico: "sobrancelha" });
-  assert.deepEqual(await convidados(), ["5535991234567"]);
+  assert.deepEqual(await convidados(), ["+5535991234567"]);
 
   await marca(JOAO, { data: "2027-01-28", convite: false });
   assert.deepEqual(await convidados("2027-02-12 10:00"), []);
@@ -356,5 +453,15 @@ test("a pessoa para os convites pelo site, e só quem sabe o nome dela consegue"
   assert.equal((await chama("meus-horarios", JOAO)).convite, true);
   await chama("parar-convites", JOAO);
   assert.equal((await chama("meus-horarios", JOAO)).convite, false);
+  assert.deepEqual(await convidados(), []);
+});
+
+test("quem marca para a família para os convites de todos de uma vez", async () => {
+  await ligado();
+  await marca(JOAO, { convite: true });
+  await marca(ANA, { hora: "15:05", convite: true });
+  assert.equal((await chama("meus-horarios", { ...JOAO, outros: [ANA] })).convite, true);
+  await chama("parar-convites", { ...JOAO, outros: [ANA] });
+  assert.equal((await chama("meus-horarios", { ...JOAO, outros: [ANA] })).convite, false);
   assert.deepEqual(await convidados(), []);
 });

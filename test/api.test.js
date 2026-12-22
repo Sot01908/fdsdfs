@@ -16,6 +16,20 @@ test("duas pessoas no mesmo segundo: só uma consegue", async () => {
   assert.deepEqual(r.map((x) => x.status).sort(), [201, 409]);
 });
 
+test("se a internet cair antes da resposta, marcar de novo confirma o mesmo horário", async () => {
+  await marca(JOAO, "09:35");
+  await marca(JOAO, "10:10");
+  const primeira = await marca(JOAO); // com este, chegou ao limite de três
+  const segunda = await marca({ ...JOAO, nome: "joao" });
+  assert.equal(segunda.status, 201);
+  assert.equal(segunda.agendamento.id, primeira.agendamento.id);
+  assert.equal((await chama("meus-horarios", JOAO)).agendamentos.length, 3);
+
+  // O filho usa o telefone do pai, mas o horário não é dele.
+  assert.equal((await marca({ nome: "Pedro", telefone: JOAO.telefone })).status, 409);
+  assert.equal((await marca(JOAO, "09:00", "barba")).status, 409);
+});
+
 test("horário que encosta em outro mais longo é recusado", async () => {
   await marca(JOAO, "09:00", "luzes"); // até 11:00
   assert.equal((await marca(ANA, "10:45")).status, 409);
@@ -39,6 +53,34 @@ test("cliente entra só com nome e telefone, e só vê o que é dele", async () 
   assert.deepEqual(meus.agendamentos.map((a) => a.inicio), [`${TERCA} 09:00`]);
   assert.equal((await chama("meus-horarios", { nome: "Pedro", telefone: JOAO.telefone })).agendamentos.length, 0);
   assert.equal((await chama("meus-horarios", { nome: "João", telefone: "123" })).status, 400);
+});
+
+test("pai e filho no mesmo aparelho: aparecem os dois, cada um com seu nome", async () => {
+  const filho = { nome: "Pedro Silva", telefone: JOAO.telefone };
+  await marca(JOAO);
+  await marca(filho, "10:10");
+  await marca({ nome: "Rita", telefone: JOAO.telefone }, "11:20"); // marcou com o mesmo telefone em outro aparelho
+
+  const { cliente, agendamentos } = await chama("meus-horarios", { ...filho, outros: [JOAO] });
+  assert.deepEqual(cliente, { nome: "Pedro Silva", telefone: "35991234567" });
+  assert.deepEqual(agendamentos.map((a) => [a.inicio.slice(11), a.nome]), [["09:00", "João Silva"], ["10:10", "Pedro Silva"]]);
+
+  const { nome, telefone, id } = agendamentos[0];
+  assert.equal((await chama("cancelar", { ...filho, id })).status, 404);
+  assert.equal((await chama("cancelar", { nome, telefone, id })).status, 200);
+  assert.equal((await chama("meus-horarios", { ...filho, outros: [JOAO] })).agendamentos.length, 1);
+
+  // Um lembrete estragado no aparelho não atrapalha os outros.
+  assert.equal((await chama("meus-horarios", { ...filho, outros: [null, "x", { nome: "", telefone }, { nome, telefone: "1" }] })).agendamentos.length, 1);
+  assert.equal((await chama("meus-horarios", { ...filho, outros: "x" })).agendamentos.length, 1);
+});
+
+test("perguntar por várias pessoas gasta uma tentativa para cada", async () => {
+  await marca({ nome: "Rita", telefone: "(35) 97777-6666" });
+  const outros = [...Array.from({ length: 4 }, () => ANA), { nome: "Rita", telefone: "(35) 97777-6666" }, ...Array(15).fill(ANA)]; // só os quatro primeiros valem
+  relogio("2027-01-10 14:00");
+  for (let i = 0; i < 8; i++) assert.deepEqual((await chama("meus-horarios", { ...JOAO, outros })).agendamentos, []);
+  assert.equal((await chama("meus-horarios", JOAO)).status, 429);
 });
 
 test("cancelar devolve o horário, mas ninguém cancela o do outro", async () => {
@@ -160,18 +202,99 @@ test("se o Cloudflare falhar ou a chave faltar, ninguém passa", async () => {
   assert.ok((await livres()).includes("09:00"));
 });
 
+test("Daiane marca quem ligou, sem os limites do site", async () => {
+  const cookie = await entra();
+  const noPainel = (corpo) => chama("painel/marcar", { nome: "Seu Zé", servico: "corte", data: TERCA, hora: "10:00", ...corpo }, cookie);
+  assert.equal((await chama("painel/marcar", { nome: "Seu Zé", servico: "corte", data: TERCA, hora: "10:00" })).status, 401);
+
+  assert.equal((await noPainel({})).status, 201);
+  assert.ok(!(await livres()).includes("10:10"), "o site não oferece mais esse horário");
+  assert.equal((await noPainel({ hora: "12:40", telefone: "035 99123-4567" })).status, 201, "no almoço, se ela quiser");
+  const { agendamentos } = await chama("painel/agenda", null, cookie);
+  assert.deepEqual(agendamentos.map((a) => [a.nome, a.telefone, a.fim.slice(11)]), [["Seu Zé", "", "10:35"], ["Seu Zé", "35991234567", "13:15"]]);
+  assert.equal((await chama("meus-horarios", { nome: "seu", telefone: JOAO.telefone })).agendamentos.length, 1);
+
+  // Em dia fechado, e mais de três com o mesmo telefone.
+  await chama("painel/bloquear", { de: "2027-01-13" }, cookie);
+  for (const hora of ["09:00", "09:35", "10:10"]) {
+    assert.equal((await noPainel({ data: "2027-01-13", hora, telefone: JOAO.telefone })).status, 201);
+  }
+
+  relogio(`${TERCA} 15:07`);
+  assert.equal((await noPainel({ hora: "15:05" })).status, 201, "quem já está na cadeira");
+  relogio("2027-01-13 08:00");
+  assert.equal((await noPainel({})).status, 409, "ontem");
+});
+
+test("no painel também não cabem dois no mesmo horário, e ela vê com quem bateu", async () => {
+  await marca(JOAO, "10:10");
+  const cookie = await entra();
+  const noPainel = (corpo) => chama("painel/marcar", { nome: "Seu Zé", servico: "corte", data: TERCA, hora: "10:00", ...corpo }, cookie);
+  const bateu = await noPainel({});
+  assert.equal(bateu.status, 409);
+  assert.match(bateu.erro, /Das 10:10 às 10:45 já tem João Silva/);
+  const juntos = await Promise.all([noPainel({ hora: "15:05" }), noPainel({ hora: "15:20" }), marca(ANA, "15:05")]);
+  assert.deepEqual(juntos.map((r) => r.status).sort(), [201, 409, 409]);
+});
+
+test("no painel, recusa nome vazio, telefone errado, dia fechado na semana e hora que vira o dia", async () => {
+  const cookie = await entra();
+  const noPainel = async (corpo) => (await chama("painel/marcar", { nome: "Seu Zé", servico: "corte", data: TERCA, hora: "10:00", ...corpo }, cookie)).status;
+  assert.equal(await noPainel({ nome: " " }), 400);
+  assert.equal(await noPainel({ telefone: "123" }), 400);
+  assert.equal(await noPainel({ servico: "xadrez" }), 400);
+  assert.equal(await noPainel({ hora: "" }), 400);
+  assert.equal(await noPainel({ data: "2027-01-11" }), 409);
+  assert.equal(await noPainel({ data: "2027-03-02" }), 409);
+  assert.equal(await noPainel({ hora: "23:30" }), 409);
+});
+
+test("o painel mostra os horários livres até em cima da hora, e quem já foi atendido", async () => {
+  relogio(`${TERCA} 08:30`);
+  await marca(JOAO, "09:35"); // o site pede 1 hora de antecedência
+  const cookie = await entra();
+  const ve = async () => {
+    const { livres: vagas, agendamentos, agora } = await chama("painel/agenda", null, cookie);
+    return [vagas[TERCA].corte[0], agendamentos[0].fim <= agora];
+  };
+  assert.deepEqual(await ve(), ["09:00", false]);
+  assert.equal((await livres())[0], "10:10");
+  relogio(`${TERCA} 10:10`);
+  assert.deepEqual(await ve(), ["10:10", true]);
+});
+
 test("Daiane bloqueia e libera, e quem já estava marcado continua", async () => {
   await marca(JOAO);
   const cookie = await entra();
   const r = await chama("painel/bloquear", { de: TERCA, ate: "2027-01-13", motivo: "Curso" }, cookie);
-  assert.equal(r.jaMarcados, 1);
+  assert.deepEqual(r.jaMarcados.map(({ id, ...a }) => a), [{ inicio: `${TERCA} 09:00`, nome: "João Silva", telefone: "35991234567" }]);
   assert.deepEqual(await livres(), []);
   assert.equal((await marca(ANA, "10:10")).status, 409);
 
   const painel = await chama("painel/agenda", null, cookie);
   assert.equal(painel.agendamentos[0].telefone, "35991234567");
+  assert.deepEqual(painel.livres[TERCA].corte, []);
   await chama("painel/liberar", { id: painel.bloqueios.find((b) => b.motivo === "Curso").id }, cookie);
   assert.equal((await marca(ANA, "10:10")).status, 201);
+});
+
+test("fechar o resto do dia só pergunta de quem ainda não foi atendido", async () => {
+  await marca(JOAO);
+  await marca(ANA, "10:10");
+  relogio(`${TERCA} 09:10`); // o João está na cadeira
+  const { jaMarcados } = await chama("painel/bloquear", { de: TERCA }, await entra());
+  assert.deepEqual(jaMarcados.map((a) => a.nome), ["Ana"]);
+});
+
+test("fechar o mesmo período de novo troca o motivo, sem repetir", async () => {
+  const cookie = await entra();
+  await chama("painel/bloquear", { de: TERCA, motivo: "Curso" }, cookie);
+  await chama("painel/bloquear", { de: TERCA, motivo: "Folga" }, cookie);
+  const { bloqueios } = await chama("painel/agenda", null, cookie);
+  assert.deepEqual(bloqueios.filter((b) => b.inicio.startsWith(TERCA)).map((b) => b.motivo), ["Folga"]);
+
+  await chama("painel/bloquear", { de: TERCA, inicio: "00:00", fim: "10:00" }, cookie);
+  assert.deepEqual(await livres(), [], "fechar só um pedaço não reabre o resto do dia");
 });
 
 test("bloqueio de parte do dia tira só aquele pedaço", async () => {

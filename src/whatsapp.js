@@ -4,25 +4,39 @@ import { config } from "./config.js";
 const API = "https://graph.facebook.com/v27.0";
 const { lembrete: HORAS, convite: DIAS } = config.whatsapp;
 
-/** Problema contado pela Meta. `semAcesso` quer dizer que nada sai até alguém arrumar a chave. */
+/**
+ * Problema contado pela Meta.
+ *   semAcesso:   nada sai até alguém arrumar a chave ou a conta
+ *   passageiro:  a Meta está fora do ar ou sobrecarregada, e a mensagem não saiu
+ *   semResposta: a mensagem pode ter saído ou não
+ */
 export class ErroDaMeta extends Error {
-  constructor(mensagem, semAcesso = false) {
+  constructor(mensagem, { semAcesso = false, passageiro = false, semResposta = false } = {}) {
     super(mensagem);
-    this.semAcesso = semAcesso;
+    Object.assign(this, { semAcesso, passageiro, semResposta });
   }
 }
 
 /** O que fazer nos problemas mais prováveis. Os outros aparecem com o texto da Meta, em inglês. */
 const EXPLICA = {
   368: "A Meta suspendeu a conta do WhatsApp. Veja o motivo no Gerenciador do WhatsApp.",
+  130497: "A Meta não deixa essa conta enviar para o Brasil. Confira se o endereço da empresa na Meta está no Brasil.",
   131030: "O número de teste da Meta só envia para telefones cadastrados lá.",
-  131031: "A Meta suspendeu a conta do WhatsApp. Veja o motivo no Gerenciador do WhatsApp.",
+  131031: "A Meta bloqueou a conta do WhatsApp, ou o PIN do número está diferente. Veja o motivo no Gerenciador do WhatsApp.",
   131042: "Falta a forma de pagamento na conta da Meta, ou o cartão foi recusado.",
-  133005: "Esse número já tinha um PIN de outro serviço. Troque o PIN no Gerenciador do WhatsApp e tente de novo.",
+  131045: "O número não está ativo na Meta. Desligue e ligue as mensagens para ativar de novo.",
+  133005: "Esse número já tinha um PIN de outro serviço. No Gerenciador do WhatsApp, troque o PIN pelos 6 últimos números do ID da conta e tente de novo.",
   133006: "O número ainda não foi confirmado na Meta com o código que chega por SMS ou ligação.",
+  133010: "O número não está ativo na Meta. Desligue e ligue as mensagens para ativar de novo.",
   133015: "Esse número acabou de ser apagado do WhatsApp. Espere 5 minutos e tente de novo.",
   133016: "Muitas tentativas de ativar o número. Espere 3 dias e tente de novo.",
 };
+
+/** Problemas da conta inteira: nenhuma mensagem sai até alguém arrumar. */
+const DA_CONTA = [368, 130497, 131031, 131042, 131045, 133010];
+
+/** Problemas da própria Meta, que passam sozinhos. */
+const PASSAGEIROS = [1, 2, 4, 80007, 130429, 131000, 131016, 131057, 133004];
 
 async function meta(env, caminho, corpo) {
   let resposta;
@@ -31,23 +45,27 @@ async function meta(env, caminho, corpo) {
       method: corpo ? "POST" : "GET",
       headers: { authorization: `Bearer ${env.WHATSAPP_TOKEN}`, "content-type": "application/json" },
       body: corpo && JSON.stringify(corpo),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(20_000),
     });
   } catch {
-    throw new ErroDaMeta("A Meta não respondeu. Tente de novo em alguns minutos.");
+    throw new ErroDaMeta("A Meta não respondeu. Tente de novo em alguns minutos.", { semResposta: true });
   }
   const dados = await resposta.json().catch(() => ({}));
   if (resposta.ok) return dados;
 
   const { code, error_subcode: subcodigo, message, error_user_msg: explicacao, error_data: extra } = dados.error ?? {};
   // 0, 3, 10, 190 e 200 a 299: chave vencida, apagada ou sem permissão.
-  if ([0, 3, 10, 190].includes(code) || (code >= 200 && code < 300)) {
-    throw new ErroDaMeta("A Meta recusou a chave do WhatsApp. Ela pode ter vencido ou estar sem permissão.", true);
+  if ([0, 3, 10, 190, 131005].includes(code) || (code >= 200 && code < 300)) {
+    throw new ErroDaMeta("A Meta recusou a chave do WhatsApp. Ela pode ter vencido ou estar sem permissão.", { semAcesso: true });
   }
-  if (code === 100 && subcodigo === 33) {
-    throw new ErroDaMeta("A Meta não achou a conta. Confira o número em WHATSAPP_CONTA e se a chave tem acesso a ela.", true);
+  // Com o ID de outra coisa, como o do número, a Meta só diz que o campo não existe.
+  if ([33, 803].includes(code) || (code === 100 && (subcodigo === 33 || /nonexisting field/.test(message)))) {
+    throw new ErroDaMeta("A Meta não achou a conta. Confira o número em WHATSAPP_CONTA e se a chave tem acesso a ela.", { semAcesso: true });
   }
-  throw new ErroDaMeta(EXPLICA[code] ?? `${explicacao ?? extra?.details ?? message ?? `A Meta respondeu ${resposta.status}.`} (erro ${code ?? "sem número"})`);
+  throw new ErroDaMeta(
+    EXPLICA[code] ?? `${explicacao ?? extra?.details ?? message ?? `A Meta respondeu ${resposta.status}.`} (erro ${code ?? "sem número"})`,
+    { semAcesso: DA_CONTA.includes(code), passageiro: PASSAGEIROS.includes(code) },
+  );
 }
 
 // ---------- Textos ----------
@@ -105,27 +123,35 @@ const comoAMetaPede = (m) => ({
 
 // ---------- Conta ----------
 
+/** O ID da conta, sem o espaço que costuma vir junto ao copiar. */
+const idDaConta = (env) => env.WHATSAPP_CONTA.trim();
+
+const doBrasil = (n) => Boolean(n.display_phone_number?.startsWith("+55"));
+const perdido = (n) => ["BANNED", "DELETED", "MIGRATED"].includes(n.status);
+
 /** Acha o número da conta e o ativa. A Meta só faz isso por aqui: não há botão para isso no site dela. */
 export async function ativaNumero(env) {
-  const { data = [] } = await meta(env, `${env.WHATSAPP_CONTA}/phone_numbers?fields=id,display_phone_number,status,account_mode`);
+  const { data = [] } = await meta(env, `${idDaConta(env)}/phone_numbers?fields=id,display_phone_number,status`);
   // O número de teste que a Meta cria só vale se não houver um de verdade.
-  const numero = data.find((n) => n.account_mode !== "SANDBOX") ?? data[0];
+  const numero = data.find((n) => doBrasil(n) && n.status === "CONNECTED")
+    ?? data.find((n) => doBrasil(n) && !perdido(n))
+    ?? data[0];
   if (!numero) throw new ErroDaMeta("A conta do WhatsApp ainda não tem número. Adicione um na Meta e tente de novo.");
   if (numero.status !== "CONNECTED") {
     // O pedido ainda exige um PIN de 6 números. Os últimos da conta servem: são sempre os mesmos.
-    await meta(env, `${numero.id}/register`, { messaging_product: "whatsapp", pin: env.WHATSAPP_CONTA.slice(-6) });
+    await meta(env, `${numero.id}/register`, { messaging_product: "whatsapp", pin: idDaConta(env).slice(-6) });
   }
   return { id: numero.id, visor: numero.display_phone_number };
 }
 
 /** Pede a aprovação dos textos que faltam e devolve a situação de cada um. */
 export async function confereModelos(env) {
-  const { data = [] } = await meta(env, `${env.WHATSAPP_CONTA}/message_templates?fields=name,status,category,language&limit=250`);
+  const { data = [] } = await meta(env, `${idDaConta(env)}/message_templates?fields=name,status,category,language&limit=250`);
   const situacao = {};
   for (const [tipo, modelo] of Object.entries(MODELOS)) {
     try {
       const la = data.find((m) => m.name === modelo.nome && m.language === "pt_BR")
-        ?? await meta(env, `${env.WHATSAPP_CONTA}/message_templates`, comoAMetaPede(modelo));
+        ?? await meta(env, `${idDaConta(env)}/message_templates`, comoAMetaPede(modelo));
       // A Meta pode aprovar um aviso como propaganda, que custa 9 vezes mais. Aí ele não sai.
       situacao[tipo] = la.category === modelo.categoria ? la.status : "MAIS_CARO";
     } catch (erro) {
@@ -139,8 +165,10 @@ export async function confereModelos(env) {
 /** Motivo de a Meta estar impedindo os envios (falta de pagamento, conta suspensa), ou vazio se está tudo bem. */
 export async function impedimento(env, numero) {
   const { health_status: saude } = await meta(env, `${numero}?fields=health_status`);
-  if (saude?.can_send_message !== "BLOCKED") return "";
-  const erro = saude.entities?.flatMap((e) => (e.can_send_message === "BLOCKED" ? e.errors ?? [] : []))[0];
+  // A situação geral pode vir "BLOCKED" só porque o número não recebe ligações por central (SIP), que o site não usa.
+  const presa = saude?.entities?.find((e) => e.can_send_message === "BLOCKED");
+  if (!presa) return "";
+  const erro = presa.errors?.find((e) => !/\bSIP\b/.test(e.error_description));
   if (!erro) return "A Meta suspendeu os envios. Veja o motivo no Gerenciador do WhatsApp.";
   return EXPLICA[erro.error_code] ?? `${erro.error_description} ${erro.possible_solution ?? ""} (erro ${erro.error_code})`;
 }
@@ -149,7 +177,7 @@ export const envia = (env, numero, tipo, telefone, valores) =>
   meta(env, `${numero}/messages`, {
     messaging_product: "whatsapp",
     recipient_type: "individual",
-    to: `55${telefone}`,
+    to: `+55${telefone}`,
     type: "template",
     template: {
       name: MODELOS[tipo].nome,

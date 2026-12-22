@@ -32,13 +32,15 @@ body {
   color: var(--branco);
   font: 16px/1.5 Archivo, "Helvetica Neue", Arial, sans-serif;
   overflow-x: clip;
+  overflow-wrap: break-word; /* com a letra do celular no máximo, uma palavra maior que a tela quebra em vez de sumir */
 }
 
 h1, h2, p, fieldset, legend, ul { margin: 0; padding: 0; border: 0; }
 h1, h2, legend, b { text-wrap: balance; }
 p, dd { text-wrap: pretty; }
 ul { list-style: none; }
-img { display: block; max-width: 100%; }
+img, legend { max-width: 100%; }
+img { display: block; }
 
 legend, h2, .painel h1 {
   font-size: 22px;
@@ -48,27 +50,32 @@ legend, h2, .painel h1 {
   padding-bottom: 14px;
 }
 
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
-:focus-visible, .opcao:has(:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 
 /* ---------- Cartaz ---------- */
 
 .cartaz { padding: 28px var(--margem) 0; }
 .cartaz .logo { width: min(340px, 100%); height: auto; }
-.cartaz .chamada { display: flex; justify-content: space-between; align-items: center; gap: 10px 20px; margin-top: 18px; }
-.cartaz p { font-size: 17px; line-height: 1.3; }
+.cartaz .chamada { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 20px; margin-top: 18px; }
+.cartaz p { flex: 1 1 100px; min-width: min-content; font-size: 17px; line-height: 1.3; }
 .cartaz .botao { flex: none; }
 
 /* ---------- Botões ---------- */
 
 .botao {
+  display: inline-grid;
+  place-content: center;
   min-height: 44px;
   padding: 8px 16px;
   border: 0;
   border-radius: 8px;
   background: rgb(255 255 255 / .12); /* clareia o que estiver atrás: serve no preto e no grafite */
+  color: inherit;
   font-weight: 650;
+  text-align: center;
+  text-decoration: none;
 }
 .botao.forte {
   min-height: 56px;
@@ -85,6 +92,11 @@ button { cursor: pointer; touch-action: manipulation; }
 .conteudo { padding: 28px var(--margem) 40px; }
 #carregando { min-height: 100dvh; } /* segura o rodapé fora da tela até os horários chegarem */
 #carregando .botao { margin-top: 14px; }
+/* Aparece sozinho depois de 12 segundos, mesmo se o resto do site não carregar ou o celular for antigo demais para ele. */
+.demorou { margin-top: 14px; visibility: hidden; animation: aparece 0s 12s forwards; }
+.demorou a { color: inherit; }
+#recarregar:not([hidden]) ~ .demorou { display: none; }
+@keyframes aparece { to { visibility: visible; } }
 form.marcar { display: grid; gap: 36px; }
 .aviso { /* no celular vai de fora a fora */
   margin: 0 calc(-1 * var(--margem)) 28px;
@@ -95,30 +107,28 @@ form.marcar { display: grid; gap: 36px; }
 }
 .erro { color: var(--erro); font-weight: 650; }
 .erro:empty, .resumo:empty { display: none; }
+#erro-hora { padding-bottom: 14px; }
 .apoio { color: var(--cinza); font-size: 15px; }
 .marca { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 650; }
 .marca input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--vermelho); }
 
-/* As opções são botões de rádio de verdade, só que escondidos atrás do desenho. */
-.opcao { position: relative; border-radius: 8px; cursor: pointer; }
-.opcao input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
-.opcao:has(:checked) { background: var(--vermelho); box-shadow: inset 0 0 0 2px #fff; color: #fff; } /* o contorno avisa quem não distingue o vermelho */
-.opcao:has(:disabled) { cursor: not-allowed; }
+/* As opções são botões de rádio de verdade, do tamanho da opção inteira e atrás do texto dela. */
+.opcao { position: relative; isolation: isolate; border-radius: 8px; cursor: pointer; }
+.opcao input {
+  position: absolute; z-index: -1; top: 0; left: 0; width: 100%; height: 100%; margin: 0;
+  border-radius: inherit; background: none; -webkit-appearance: none; appearance: none; cursor: inherit;
+}
+.opcao input:checked { background: var(--vermelho); box-shadow: inset 0 0 0 2px #fff; } /* o contorno avisa quem não distingue o vermelho */
+.opcao input:checked ~ * { color: #fff; }
+.opcao input:disabled, .opcao input:disabled ~ * { cursor: not-allowed; }
 
 .servicos { padding: 6px; border-radius: 14px; background: var(--grafite); }
-.servico {
-  display: grid;
-  grid-template-columns: 1fr auto 4.6em;
-  align-items: baseline;
-  gap: 12px;
-  padding: 13px 12px;
-}
+.servico { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; padding: 13px 12px; }
 .servico + .servico::before { content: ""; position: absolute; inset: 0 12px auto; height: 1px; background: var(--linha); }
 .servico:has(:checked)::before, .servico:has(:checked) + .servico::before { opacity: 0; }
-.servico b { font-size: 17px; font-weight: 650; }
+.servico b { flex: 1 1 0; min-width: min-content; font-size: 17px; font-weight: 650; }
 .servico small { font-size: 14px; color: var(--cinza); }
-.servico:has(:checked) small { color: #fff; }
-.servico span { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+.servico span { min-width: 4.6em; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
 
 .calendario { display: grid; grid-template-columns: repeat(var(--colunas, 5), 1fr); gap: 6px; }
 .calendario .semana { padding-bottom: 4px; font-size: 13px; line-height: 1.3; text-align: center; color: var(--cinza); }
@@ -133,11 +143,11 @@ form.marcar { display: grid; gap: 36px; }
 }
 .dia { min-height: 54px; font-size: 19px; line-height: 1.1; }
 .dia small { display: block; font-size: 13px; font-weight: 500; }
-.dia:has(:disabled) { background: none; color: var(--apagado); font-weight: 450; }
-.dia:has(:disabled) b { font-weight: inherit; text-decoration: line-through; }
 .dia b { font-weight: inherit; }
+.dia.parado { background: none; color: var(--apagado); }
+.dia input:disabled ~ b { font-weight: 450; text-decoration: line-through; }
 
-.turno { display: grid; grid-template-columns: 4.2em 1fr; gap: 10px; }
+.turno { display: grid; grid-template-columns: minmax(4.2em, max-content) 1fr; gap: 10px; }
 .turno + .turno { margin-top: 16px; }
 .turno p { padding-top: 11px; font-size: 15px; font-weight: 500; color: var(--cinza); }
 .turno div { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; }
@@ -145,7 +155,7 @@ form.marcar { display: grid; gap: 36px; }
 
 .campos { display: grid; gap: 14px; }
 .campo { display: grid; gap: 6px; font-weight: 650; }
-.campo input {
+.campo input, .campo select {
   width: 100%;
   min-height: 50px;
   padding: 10px 14px;
@@ -154,6 +164,9 @@ form.marcar { display: grid; gap: 36px; }
   background: var(--grafite);
   font-weight: 450;
 }
+.campo select { padding-inline: 10px; } /* o próprio campo já afasta o texto mais 4 px */
+.campo [type="date"], .campo [type="time"] { padding-inline: 10px; } /* no iPhone, a data vem por extenso: "22 de dez. de 2026" */
+.campo input::-webkit-date-and-time-value { text-align: left; }
 .campo input::placeholder { color: #9d9d9d; opacity: 1; }
 .campo input:focus-visible { outline-width: 2px; outline-offset: -1px; }
 .campo input[aria-invalid="true"] { border-color: var(--erro); box-shadow: 0 0 0 1.5px var(--erro); }
@@ -165,7 +178,7 @@ form.marcar { display: grid; gap: 36px; }
 
 .comprovante { padding: 26px 22px 28px; border-radius: 14px; background: var(--grafite); }
 .comprovante h2 { padding-bottom: 20px; outline: none; } /* recebe o foco só para o leitor de tela anunciar */
-.comprovante .quando { font-size: clamp(40px, 13vw, 64px); font-weight: 800; font-stretch: 118%; line-height: 1; }
+.comprovante .quando { font-size: clamp(40px, 13vw, 64px); font-weight: 800; font-stretch: 118%; line-height: 1; white-space: nowrap; }
 .comprovante .data { font-size: 20px; font-weight: 650; }
 .comprovante .detalhe { margin-top: 14px; color: #d0d0d0; }
 .acoes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
@@ -191,14 +204,21 @@ dialog {
   color: inherit;
 }
 dialog::backdrop { background: rgb(0 0 0 / .7); }
-dialog .cabeca { display: flex; justify-content: space-between; align-items: start; gap: 16px; padding-bottom: 6px; }
+dialog:not([open]) { display: none; }
+dialog.solta { position: fixed; z-index: 1; top: 12px; left: 0; right: 0; margin: auto; overflow: auto; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .7); }
+dialog .cabeca { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 16px; padding-bottom: 6px; }
+dialog .cabeca h2 { flex: 1 1 0; min-width: min-content; }
 dialog .cabeca .botao { flex: none; }
 dialog form { display: grid; gap: 16px; }
-dialog .campo input { background: var(--preto); }
+dialog .campo input, dialog .campo select { background: var(--preto); }
+dialog .data::first-letter { text-transform: uppercase; }
+#quem span { display: block; }
+#lista-ok:empty { display: none; }
 .lista { display: grid; margin: 16px 0; font-variant-numeric: tabular-nums; }
 .lista li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 0; border-top: 1px solid var(--linha); }
 .lista li:last-child { border-bottom: 1px solid var(--linha); }
 .lista .texto { flex: 1 1 190px; }
+.lista .acoes { margin: 0; }
 .lista b { display: block; font-weight: 700; }
 .lista b::first-letter, .agenda h1::first-letter, .comprovante .data::first-letter { text-transform: uppercase; } /* os dias vêm em minúscula */
 dialog .robo.aberta { padding: 16px 0 0; }
@@ -210,27 +230,36 @@ dialog .robo.aberta { padding: 16px 0 0; }
 .barra img { width: 150px; height: auto; }
 .painel { max-width: 1120px; margin: 0 auto; padding: 28px var(--margem) 56px; display: grid; gap: 40px; }
 .painel.senha { max-width: 460px; }
+#abrindo { gap: 0; }
 .painel.senha form, .bloqueio { display: grid; gap: 16px; }
 .ajustes { display: grid; gap: 40px; }
 .mensagens .erro { margin-top: 8px; }
 .agenda { overflow: clip; border-radius: 14px; background: var(--grafite); }
 .agenda header { padding: 16px; background: var(--vermelho); color: #fff; } /* a mesma cor do dia escolhido no calendário */
 .agenda h1 { padding-bottom: 4px; }
+#sem-internet:not(:empty) { margin-top: 8px; font-weight: 650; }
+.agenda header .botao { background: rgb(0 0 0 / .3); } /* o clareado não destaca no vermelho */
+.seta { width: 44px; padding: 0; }
+.seta svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.avisar { padding: 16px 16px 0; background: rgb(255 255 255 / .1); }
+.avisar h2 { padding: 0; font-size: 18px; }
+.agenda .avisar .lista { padding: 0; }
 .agenda .lista { margin: 0; padding: 0 16px; }
 .agenda .lista li { gap: 10px; }
 .agenda .lista li:first-child { border-top: 0; }
 .agenda .lista li:last-child { border-bottom: 0; }
-.agenda .lista .texto { flex-basis: 118px; } /* com isto, hora, cliente e botão cabem na mesma linha a partir de 360 px */
+.agenda .lista .texto { flex-basis: 118px; min-width: min-content; } /* com isto, hora, cliente e botão cabem na mesma linha a partir de 360 px */
 .agenda .lista .botao { padding-inline: 12px; }
 .agenda .erro { padding: 0 16px 16px; }
-.painel .hoje:not(:has(:checked)) { box-shadow: inset 0 0 0 2px var(--cinza); }
+.painel .hoje { box-shadow: inset 0 0 0 2px var(--cinza); }
 .painel .dia small { font-stretch: 80%; }
 .painel .dia i { font-size: 13px; font-style: normal; font-weight: 500; }
-.painel .parado:not(:has(:checked)) { background: none; color: var(--apagado); }
 .dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.lista .relogio { flex: 0 0 2.8em; font-size: 20px; font-weight: 750; }
-.lista a { display: inline-block; margin: -10px 0; padding: 10px 0; color: inherit; white-space: nowrap; } /* área de toque de 44 px */
-.lista .fechado { color: var(--cinza); }
+@media (max-width: 340px) { .dupla { grid-template-columns: 1fr; } }
+.lista .relogio { flex: 0 0 auto; min-width: 2.8em; font-size: 20px; font-weight: 750; }
+.lista a:not(.botao) { display: inline-block; margin: -10px 0; padding: 10px 0; color: inherit; white-space: nowrap; } /* área de toque de 44 px */
+.lista .fechado, .lista .passou { color: var(--cinza); }
+#fechou:empty { display: none; }
 
 @media (min-width: 860px) {
   .painel:not(.senha) { grid-template-columns: 5fr 6fr; align-items: start; }
@@ -242,8 +271,8 @@ dialog .robo.aberta { padding: 16px 0 0; }
   body.site { display: grid; grid-template-columns: 5fr 7fr; grid-template-rows: 1fr auto; max-width: 1440px; margin: 0 auto; }
   .site .cartaz { grid-row: 1 / -1; position: sticky; top: 0; height: 100dvh; display: grid; align-content: center; padding-block: 48px; }
   .site .cartaz .logo { width: min(520px, 100%); }
-  .site .cartaz .chamada { flex-wrap: wrap; justify-content: start; margin-top: 32px; }
-  .site .cartaz p { font-size: 20px; }
+  .site .cartaz .chamada { justify-content: start; margin-top: 32px; }
+  .site .cartaz p { flex: 0 1 auto; font-size: 20px; }
   .site .conteudo { width: 100%; max-width: 760px; padding-top: 48px; }
   .site .aviso { margin-inline: 0; padding-inline: 18px; border-radius: 8px; }
   .site .rodape { margin-bottom: 48px; }
@@ -251,7 +280,7 @@ dialog .robo.aberta { padding: 16px 0 0; }
 
 /* ---------- Toque e movimento ---------- */
 
-.botao, .opcao {
+.botao, .opcao, .opcao input {
   -webkit-tap-highlight-color: transparent;
   transition: background-color .15s ease-out, color .15s ease-out;
 }
@@ -260,13 +289,13 @@ dialog .robo.aberta { padding: 16px 0 0; }
 @media (hover: hover) {
   .botao:hover:not(:disabled) { background: rgb(255 255 255 / .2); }
   .botao.forte:hover:not(:disabled) { background: #b41e22; }
-  .servico:hover:not(:has(:checked)) { background: rgb(255 255 255 / .06); }
-  .dia:hover:not(:has(:checked), :has(:disabled)), .hora:hover:not(:has(:checked)) { background: #363636; }
+  .servico:hover { background: rgb(255 255 255 / .06); }
+  .dia:hover:not(.parado), .hora:hover { background: #363636; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .botao, .dia, .hora { transition-property: background-color, color, scale; }
-  .botao:active:not(:disabled), .dia:active:not(:has(:disabled)), .hora:active { scale: .96; }
+  .botao:active:not(:disabled), .dia:active:not(.parado), .hora:active { scale: .96; }
 
   /* A janela entra subindo e sai mais rápido, sem travar se a pessoa mudar de ideia no meio. */
   dialog, dialog::backdrop { opacity: 0; transition: opacity .15s ease-in, translate .15s ease-in, overlay .15s allow-discrete, display .15s allow-discrete; }
@@ -279,11 +308,11 @@ dialog .robo.aberta { padding: 16px 0 0; }
 
   /* O comprovante desce e o conteúdo aparece em sequência. */
   .comprovante { animation: desce .35s cubic-bezier(.2, .7, .2, 1) backwards; }
-  .comprovante > *, .acoes { animation: surge .3s ease-out backwards; }
+  .comprovante > *, #pronto .acoes { animation: surge .3s ease-out backwards; }
   .comprovante .quando { animation-delay: .1s; }
   .comprovante .data { animation-delay: .2s; }
   .comprovante .detalhe { animation-delay: .3s; }
-  .acoes { animation-delay: .4s; }
+  #pronto .acoes { animation-delay: .4s; }
   @keyframes desce { from { translate: 0 -14px; opacity: 0; } }
   @keyframes surge { from { translate: 0 12px; opacity: 0; filter: blur(4px); } }
 }
