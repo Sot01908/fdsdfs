@@ -10,5 +10,9 @@
   ],
   // A cada 5 minutos, vê se há mensagem do WhatsApp para mandar.
   "triggers": { "crons": ["*/5 * * * *"] },
-  "observability": { "enabled": true }
+  // Roda ao lado do banco, que fica no leste dos Estados Unidos: cada pedido faz várias consultas,
+  // e ir do Brasil até lá uma vez só é mais rápido que ir e voltar em cada uma.
+  "placement": { "region": "aws:us-east-1" },
+  // Erros e tempos de cada pedido ficam 7 dias em agenda → Observability.
+  "observability": { "enabled": true, "traces": { "enabled": true } }
 }
