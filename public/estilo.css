@@ -159,20 +159,14 @@ form.marcar { display: grid; gap: 36px; }
 .envio { display: grid; }
 .robo.aberta { padding-bottom: 14px; } /* só ocupa espaço quando a caixinha contra robôs aparece */
 
-/* ---------- Comprovante: a borda de baixo é um pente ---------- */
+/* ---------- Comprovante ---------- */
 
-.comprovante { padding: 26px 22px 28px; background: var(--grafite); border-radius: 14px 14px 0 0; }
+.comprovante { padding: 26px 22px 28px; border-radius: 14px; background: var(--grafite); }
 .comprovante h2 { padding-bottom: 20px; outline: none; } /* recebe o foco só para o leitor de tela anunciar */
 .comprovante .quando { font-size: clamp(40px, 13vw, 64px); font-weight: 800; font-stretch: 118%; line-height: 1; }
 .comprovante .data { font-size: 20px; font-weight: 650; }
 .comprovante .detalhe { margin-top: 14px; color: #d0d0d0; }
-.dentes {
-  height: 46px;
-  background:
-    linear-gradient(var(--vermelho) 0 0) 0 0 / 100% 12px no-repeat,
-    linear-gradient(90deg, transparent 21%, var(--vermelho) 21% 79%, transparent 79%) 0 0 / 14px 100% round;
-}
-.acoes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.acoes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 
 /* ---------- Rodapé ---------- */
 
@@ -281,7 +275,7 @@ dialog .robo.aberta { padding: 16px 0 0; }
   }
 
   /* O comprovante desce e o conteúdo aparece em sequência. */
-  .comprovante, .dentes { animation: desce .35s cubic-bezier(.2, .7, .2, 1) backwards; }
+  .comprovante { animation: desce .35s cubic-bezier(.2, .7, .2, 1) backwards; }
   .comprovante > *, .acoes { animation: surge .3s ease-out backwards; }
   .comprovante .quando { animation-delay: .1s; }
   .comprovante .data { animation-delay: .2s; }
