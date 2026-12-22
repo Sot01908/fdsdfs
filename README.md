@@ -24,6 +24,10 @@ Sem ela, o painel fica fechado. Para criar ou trocar:
 3. Escolha o tipo **Secret**, com o nome `SENHA_PAINEL` e a senha da Daiane no valor (8 ou mais caracteres).
 4. Clique em **Deploy**.
 
+### Link no WhatsApp
+
+Quem recebe o link vê a imagem [`public/previa.png`](public/previa.png), com o título e o texto das linhas `og:` no topo de [`public/index.html`](public/index.html). Se o endereço do site mudar, troque nessas linhas também.
+
 ### Publicar mudanças
 
 Para publicar sozinho a cada envio ao GitHub: em **agenda → Settings → Builds**, clique em **Connect** e escolha este repositório.
