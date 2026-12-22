@@ -1,4 +1,4 @@
-import { $, api, cria, dataLonga, diaEMes, mascara, montaCalendario, ocupado, protecao, vespera } from "./comum.js";
+import { $, api, cria, dataLonga, diaEMes, horas, mascara, montaCalendario, ocupado, protecao, vespera } from "./comum.js";
 
 const robo = protecao($("robo"), "painel");
 let agenda;
@@ -86,7 +86,49 @@ async function carrega() {
   if (agenda.dias.includes(dia)) mostraDia();
   else escolheDia(agenda.dias[0]);
   mostraDias();
+  mostraZap();
 }
+
+// ---------- Mensagens no WhatsApp ----------
+
+const SITUACAO = {
+  APPROVED: "Aprovada",
+  PENDING: "Esperando a Meta aprovar",
+  IN_APPEAL: "Esperando a Meta aprovar",
+  REJECTED: "A Meta recusou o texto",
+  PAUSED: "A Meta pausou, porque muita gente bloqueou ou denunciou",
+  DISABLED: "A Meta desativou, porque muita gente bloqueou ou denunciou",
+  MAIS_CARO: "A Meta considerou propaganda, que custa bem mais. Parada para não gastar",
+};
+
+/** Só aparece depois que as chaves do WhatsApp estão no Cloudflare. */
+function mostraZap() {
+  const zap = agenda.whatsapp;
+  $("zap").hidden = !zap;
+  if (!zap) return;
+  const esperando = Object.values(zap.modelos).some((m) => SITUACAO[m] === SITUACAO.PENDING);
+  $("zap-estado").textContent = !zap.ligado ? "Desligadas. Ninguém recebe nada."
+    : zap.saindo ? `Ligadas, saindo do número ${zap.numero}.`
+    : esperando && !zap.problema ? "Quase lá. A Meta costuma aprovar os textos em minutos, no máximo em um dia. Depois disso, as mensagens começam sozinhas."
+    : "Paradas.";
+  const { total, motivo } = zap.falhas;
+  $("zap-problema").textContent = zap.problema
+    || (total ? `${total === 1 ? "1 mensagem não saiu" : `${total} mensagens não saíram`} nas últimas 24 horas. ${motivo}` : "");
+  $("zap-lista").replaceChildren(...[
+    ["confirmacao", "Confirmação", "Assim que a pessoa marca"],
+    ["lembrete", "Lembrete", `${horas(zap.lembrete)} antes do horário`],
+    ["convite", "Convite", `${zap.convite} dias depois do corte, para quem pediu`],
+  ].map(([tipo, nome, quando]) => cria("li", {},
+    cria("div", { class: "texto" }, cria("b", {}, nome), quando,
+      ...(zap.ligado ? [cria("br"), SITUACAO[zap.modelos[tipo]] ?? zap.modelos[tipo]] : [])))));
+  $("zap-botao").textContent = zap.ligado ? "Desligar mensagens" : "Ligar mensagens";
+}
+
+$("zap-botao").addEventListener("click", async () => {
+  const ligar = !agenda.whatsapp.ligado;
+  await ocupado($("zap-botao"), () => tenta(() => api("painel/whatsapp", { ligar }), $("zap-erro")));
+  mostraZap(); // `ocupado` devolve ao botão o texto antigo
+});
 
 function mostraEntrada(aberta) {
   $("entrada").hidden = aberta;
@@ -105,14 +147,14 @@ async function abre() {
   }
 }
 
-async function tenta(acao) {
-  $("erro").textContent = "";
+async function tenta(acao, lugarDoErro = $("erro")) {
+  lugarDoErro.textContent = "";
   try {
     await acao();
     await carrega();
   } catch (erro) {
     if (erro.status === 401) mostraEntrada(false);
-    else $("erro").textContent = erro.message;
+    else lugarDoErro.textContent = erro.message;
   }
 }
 

@@ -9,6 +9,16 @@ const TABELAS = [
      id TEXT PRIMARY KEY, inicio TEXT NOT NULL, fim TEXT NOT NULL, motivo TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS tentativas (
      chave TEXT NOT NULL, janela INTEGER NOT NULL, total INTEGER NOT NULL, PRIMARY KEY (chave, janela))`,
+  // Sessões do painel que a Daiane encerrou antes de vencerem.
+  `CREATE TABLE IF NOT EXISTS encerradas (sessao TEXT PRIMARY KEY, validade INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS ajustes (nome TEXT PRIMARY KEY, valor TEXT NOT NULL)`,
+  // Quem aceitou receber mensagens no WhatsApp, quando aceitou, e se também quer o convite para cortar de novo.
+  `CREATE TABLE IF NOT EXISTS autorizacoes (telefone TEXT PRIMARY KEY, convite INTEGER NOT NULL, em TEXT NOT NULL)`,
+  // Cada mensagem é reservada aqui antes de sair, para dois processos não mandarem a mesma.
+  `CREATE TABLE IF NOT EXISTS mensagens (
+     agendamento TEXT NOT NULL, tipo TEXT NOT NULL, telefone TEXT NOT NULL, em TEXT NOT NULL,
+     estado TEXT NOT NULL, tentativas INTEGER NOT NULL, erro TEXT NOT NULL DEFAULT '', PRIMARY KEY (agendamento, tipo))`,
+  `CREATE INDEX IF NOT EXISTS mensagens_em ON mensagens (em)`,
   `CREATE TABLE IF NOT EXISTS cargas (nome TEXT PRIMARY KEY)`,
   // Férias anunciadas pela barbearia: de 23/12/2026 a 05/01/2027. Entra uma vez só;
   // depois a Daiane pode liberar pelo painel.

@@ -47,24 +47,35 @@
       <p class="erro" id="erro" role="alert"></p>
     </section>
 
-    <form class="bloqueio" id="bloquear">
-      <h2>Fechar a agenda</h2>
-      <div class="dupla">
-        <label class="campo">De <input id="de" type="date" required></label>
-        <label class="campo" id="campo-ate">Até <input id="ate" type="date"></label>
-      </div>
-      <label class="marca"><input id="inteiro" type="checkbox" checked> Dia inteiro</label>
-      <div class="dupla" id="horas" hidden>
-        <label class="campo">Das <input id="inicio" type="time" step="300"></label>
-        <label class="campo">Às <input id="fim" type="time" step="300"></label>
-      </div>
-      <label class="campo">Motivo (opcional, aparece no site)
-        <input id="motivo" maxlength="60" placeholder="Férias">
-      </label>
-      <p class="erro" id="bloquear-erro" role="alert"></p>
-      <p id="bloquear-ok" role="status"></p>
-      <button class="botao forte">Fechar a agenda</button>
-    </form>
+    <div class="ajustes">
+      <form class="bloqueio" id="bloquear">
+        <h2>Fechar a agenda</h2>
+        <div class="dupla">
+          <label class="campo">De <input id="de" type="date" required></label>
+          <label class="campo" id="campo-ate">Até <input id="ate" type="date"></label>
+        </div>
+        <label class="marca"><input id="inteiro" type="checkbox" checked> Dia inteiro</label>
+        <div class="dupla" id="horas" hidden>
+          <label class="campo">Das <input id="inicio" type="time" step="300"></label>
+          <label class="campo">Às <input id="fim" type="time" step="300"></label>
+        </div>
+        <label class="campo">Motivo (opcional, aparece no site)
+          <input id="motivo" maxlength="60" placeholder="Férias">
+        </label>
+        <p class="erro" id="bloquear-erro" role="alert"></p>
+        <p id="bloquear-ok" role="status"></p>
+        <button class="botao forte">Fechar a agenda</button>
+      </form>
+
+      <section class="mensagens" id="zap" hidden>
+        <h2>Mensagens no WhatsApp</h2>
+        <p id="zap-estado" role="status"></p>
+        <p class="erro" id="zap-problema"></p>
+        <ul class="lista" id="zap-lista"></ul>
+        <p class="erro" id="zap-erro" role="alert"></p>
+        <button class="botao" id="zap-botao" type="button"></button>
+      </section>
+    </div>
   </main>
 </body>
 </html>

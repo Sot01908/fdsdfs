@@ -1,48 +1,8 @@
 import assert from "node:assert/strict";
-import test, { beforeEach, mock } from "node:test";
-import worker from "../src/worker.js";
-import { bancoDeTeste } from "./banco-de-teste.js";
-
-// Domingo, 10 de janeiro de 2027, 12h na barbearia.
-mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-10T15:00:00Z") });
-
-const JOAO = { nome: "João Silva", telefone: "(35) 99123-4567" };
-const ANA = { nome: "Ana", telefone: "(35) 98888-7777" };
-const TERCA = "2027-01-12";
-const SENHA = "senha-de-teste";
-let env;
-beforeEach(() => { env = { DB: bancoDeTeste(), SENHA_PAINEL: SENHA, TURNSTILE_SECRET: "segredo-de-teste" }; });
-
-// Imita o Turnstile: cada ficha vale uma vez só e guarda a ação e o site em que foi criada.
-let numero = 0;
-const ficha = (acao, site = "teste") => `${acao} ${site} ${++numero}`;
-const usadas = new Set();
-const turnstile = mock.method(globalThis, "fetch", async (url, { body }) => {
-  assert.equal(url, "https://challenges.cloudflare.com/turnstile/v0/siteverify");
-  assert.equal(body.get("secret"), "segredo-de-teste");
-  const [action, hostname] = body.get("response").split(" ");
-  if (usadas.has(body.get("response"))) return Response.json({ success: false, "error-codes": ["timeout-or-duplicate"] });
-  usadas.add(body.get("response"));
-  return Response.json({ success: true, action, hostname, "error-codes": [] });
-});
-const ACOES = { marcar: "marcar", "meus-horarios": "meus", cancelar: "meus", "painel/entrar": "painel" };
-
-async function chama(rota, corpo, cabecalhos = {}) {
-  if (ACOES[rota] && corpo) corpo = { ficha: ficha(ACOES[rota]), ...corpo };
-  const r = await worker.fetch(
-    new Request(`https://teste/api/${rota}`, corpo && {
-      method: "POST",
-      headers: { "content-type": "application/json", ...cabecalhos },
-      body: JSON.stringify(corpo),
-    } || { headers: cabecalhos }),
-    env,
-  );
-  return { status: r.status, cookie: r.headers.get("set-cookie"), ...(await r.json()) };
-}
-const marca = (quem, hora = "09:00", servico = "corte", data = TERCA) => chama("marcar", { ...quem, servico, data, hora });
-const livres = async (servico = "corte", data = TERCA) =>
-  (await chama("agenda")).dias.find((d) => d.data === data).livres[servico];
-const entra = async () => ({ cookie: (await chama("painel/entrar", { senha: SENHA })).cookie.split(";")[0] });
+import test from "node:test";
+import {
+  ACOES, ANA, chama, entra, ficha, internet, JOAO, livres, marca, relogio, SENHA, site, TERCA,
+} from "./site-de-teste.js";
 
 test("marcar tira o horário da agenda", async () => {
   const r = await marca(JOAO);
@@ -90,13 +50,32 @@ test("cancelar devolve o horário, mas ninguém cancela o do outro", async () =>
 
 test("cada telefone segura no máximo três horários", async () => {
   for (const h of ["09:00", "09:35", "10:10"]) assert.equal((await marca(JOAO, h)).status, 201);
-  assert.equal((await marca(JOAO, "10:45")).status, 409);
+  const quarto = await marca({ ...JOAO, nome: "Outro nome" }, "10:45");
+  assert.equal(quarto.status, 409);
+  assert.match(quarto.erro, /já tem 3 horários.*com o nome usado para marcar/);
+});
+
+test("marcar vários no mesmo segundo não fura o limite de três", async () => {
+  const horas = ["09:00", "09:35", "10:10", "10:45", "11:20", "14:30", "15:05", "15:40"];
+  const r = await Promise.all(horas.map((h) => marca(JOAO, h)));
+  assert.equal(r.filter((x) => x.status === 201).length, 3);
+});
+
+test("recusa DDD que não existe e limpa letras invisíveis do nome", async () => {
+  assert.equal((await marca({ nome: "João", telefone: "(39) 99123-4567" })).status, 400);
+  assert.equal((await marca({ nome: "João", telefone: "(35) 69123-4567" })).status, 400);
+  const { cliente } = await marca({ nome: "Jo\u0000a\u0303o\u202E\u200B  Silva", telefone: "(35) 3531-4567" });
+  assert.equal(cliente.nome, "João Silva");
+  const riscado = await marca({ nome: `Ana${"\u0336".repeat(9)}`, telefone: ANA.telefone }, "10:10");
+  assert.equal(riscado.cliente.nome, "Ana");
 });
 
 test("a agenda pública não mostra dados de clientes", async () => {
   await marca(JOAO);
-  const tudo = JSON.stringify(await chama("agenda"));
+  const agenda = await chama("agenda");
+  const tudo = JSON.stringify(agenda);
   assert.ok(!tudo.includes("João") && !tudo.includes("99123"));
+  assert.equal(agenda.cabecalhos.get("x-content-type-options"), "nosniff");
 });
 
 test("painel só abre com a senha", async () => {
@@ -109,13 +88,38 @@ test("painel só abre com a senha", async () => {
 });
 
 test("painel sem senha configurada fica fechado", async () => {
-  env.SENHA_PAINEL = undefined;
+  site.env.SENHA_PAINEL = undefined;
   assert.equal((await chama("painel/entrar", { senha: "" })).status, 503);
 });
 
 test("errar a senha muitas vezes trava as tentativas", async () => {
   for (let i = 0; i < 10; i++) assert.equal((await chama("painel/entrar", { senha: "x" })).status, 401);
   assert.equal((await chama("painel/entrar", { senha: SENHA })).status, 429);
+});
+
+test("trocar de endereço dentro da mesma casa não dá mais tentativas", async () => {
+  const de = (fim) => ({ "cf-connecting-ip": `2804:14c:bf2f:a5a4:${fim}:1:2:3` });
+  for (let i = 0; i < 10; i++) assert.equal((await chama("painel/entrar", { senha: "x" }, de(i))).status, 401);
+  assert.equal((await chama("painel/entrar", { senha: SENHA }, de("ffff"))).status, 429);
+  assert.equal((await chama("painel/entrar", { senha: SENHA }, { "cf-connecting-ip": "2804:14c:bf2f:a5a5::1" })).status, 200);
+});
+
+test("pedido sem prova de que é gente não gasta as tentativas de ninguém", async () => {
+  for (let i = 0; i < 50; i++) {
+    assert.equal((await chama("painel/entrar", { senha: "x", ficha: "" })).status, 403);
+    assert.equal((await chama("marcar", { ficha: "" })).status, 403);
+  }
+  assert.equal((await chama("painel/entrar", { senha: SENHA })).status, 200);
+  assert.equal((await marca(JOAO)).status, 201);
+});
+
+test("sair encerra aquela sessão de vez, e só ela", async () => {
+  const noCelular = await entra();
+  relogio("2027-01-10 12:01");
+  const noSalao = await entra();
+  assert.equal((await chama("painel/sair", {}, noSalao)).status, 200);
+  assert.equal((await chama("painel/agenda", null, noSalao)).status, 401, "o cookie copiado antes de sair não serve mais");
+  assert.equal((await chama("painel/agenda", null, noCelular)).status, 200);
 });
 
 test("robô não marca, não consulta, não cancela nem testa a senha", async () => {
@@ -145,11 +149,11 @@ test("a mesma ficha não serve duas vezes", async () => {
 });
 
 test("se o Cloudflare falhar ou a chave faltar, ninguém passa", async () => {
-  turnstile.mock.mockImplementationOnce(async () => { throw new Error("sem rede"); });
+  internet.mock.mockImplementationOnce(async () => { throw new Error("sem rede"); });
   assert.equal((await marca(JOAO)).status, 403);
-  turnstile.mock.mockImplementationOnce(async () => new Response("fora do ar", { status: 500 }));
+  internet.mock.mockImplementationOnce(async () => new Response("fora do ar", { status: 500 }));
   assert.equal((await marca(JOAO)).status, 403);
-  env.TURNSTILE_SECRET = undefined;
+  site.env.TURNSTILE_SECRET = undefined;
   assert.equal((await marca(JOAO)).status, 503);
   assert.ok((await livres()).includes("09:00"));
 });
@@ -174,20 +178,19 @@ test("bloqueio de parte do dia tira só aquele pedaço", async () => {
   assert.equal((await chama("painel/bloquear", { de: TERCA, inicio: "10:00", fim: "09:00" }, await entra())).status, 400);
 });
 
-test("férias de 23/12 a 05/01 já vêm fechadas, e liberar não volta atrás", async (t) => {
-  mock.timers.setTime(Date.parse("2026-12-22T15:00:00Z"));
-  t.after(() => mock.timers.setTime(Date.parse("2027-01-10T15:00:00Z")));
+test("férias de 23/12 a 05/01 já vêm fechadas, e liberar não volta atrás", async () => {
+  relogio("2026-12-22 12:00");
 
   const { dias, avisos } = await chama("agenda");
   const fechados = dias.filter((d) => d.fechado).map((d) => d.data);
   assert.deepEqual([fechados[0], fechados.at(-1)], ["2026-12-23", "2027-01-05"]);
   assert.equal(avisos[0].motivo, "Férias");
 
-  mock.timers.setTime(Date.parse("2027-01-06T12:00:00Z"));
+  relogio("2027-01-06 09:00");
   assert.deepEqual((await chama("agenda")).avisos, [], "na volta, o aviso some");
-  mock.timers.setTime(Date.parse("2026-12-22T15:00:00Z"));
+  relogio("2026-12-22 12:00");
 
   await chama("painel/liberar", { id: "ferias-2026" }, await entra());
-  env = { ...env, DB: { ...env.DB } }; // o site reiniciou, com o mesmo banco
+  site.env = { ...site.env, DB: { ...site.env.DB } }; // o site reiniciou, com o mesmo banco
   assert.deepEqual((await chama("agenda")).dias.filter((d) => d.fechado), []);
 });

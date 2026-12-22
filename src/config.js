@@ -1,11 +1,13 @@
 // Tudo o que muda no dia a dia da barbearia fica neste arquivo.
 export const config = {
   fuso: "America/Sao_Paulo",
+  site: "https://agenda.brooklynbarbearia.workers.dev", // usado nos botões das mensagens do WhatsApp
 
+  // `corte: true` marca os serviços que contam como corte de cabelo no convite do WhatsApp.
   servicos: [
-    { id: "corte", nome: "Corte", minutos: 35, preco: 40 },
-    { id: "corte-sobrancelha", nome: "Corte + Sobrancelha", minutos: 55, preco: 50 },
-    { id: "corte-barba", nome: "Corte + Barba", minutos: 60, preco: 75 },
+    { id: "corte", nome: "Corte", minutos: 35, preco: 40, corte: true },
+    { id: "corte-sobrancelha", nome: "Corte + Sobrancelha", minutos: 55, preco: 50, corte: true },
+    { id: "corte-barba", nome: "Corte + Barba", minutos: 60, preco: 75, corte: true },
     { id: "barba", nome: "Barba", minutos: 35, preco: 40 },
     { id: "sobrancelha", nome: "Sobrancelha", minutos: 10, preco: 15 },
     { id: "luzes", nome: "Luzes", minutos: 120, preco: 120 },
@@ -30,4 +32,11 @@ export const config = {
   antecedencia: 60, // minutos entre marcar e ser atendido
   diasAFrente: 35, // até quantos dias à frente dá para marcar
   maxPorTelefone: 3, // horários futuros por telefone
+
+  // Mensagens automáticas no WhatsApp. Só saem depois de ligadas no painel (veja o README).
+  whatsapp: {
+    lembrete: 2, // horas antes do horário
+    convite: 15, // dias depois do último corte
+    horaDoConvite: "10:00",
+  },
 };

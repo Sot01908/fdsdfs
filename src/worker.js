@@ -1,11 +1,13 @@
 import { config } from "./config.js";
 import {
-  agora, cabeNoExpediente, chaveDoNome, dataValida, diasDeTrabalho, emHora, emMinutos,
+  agora, cabeNoExpediente, chaveDoNome, dataValida, diasDeTrabalho, ehCelular, emHora, emMinutos,
   horaValida, horariosLivres, limpaNome, limpaTelefone, somaDias,
 } from "./agenda.js";
 import { dentroDoLimite, preparar } from "./banco.js";
+import { confirma, desliga, liga, paraConvites, promessa, querConvite, resumo, rodaRelogio, situacao } from "./mensagens.js";
 import { ehPessoa } from "./robo.js";
-import { abreSessao, fechaSessao, senhaCerta, sessaoValida } from "./sessao.js";
+import { abreSessao, encerraSessao, fechaSessao, leSessao, senhaCerta } from "./sessao.js";
+import { ErroDaMeta } from "./whatsapp.js";
 
 /** Erro que pode ser mostrado para quem está usando o site. */
 class Aviso extends Error {
@@ -16,18 +18,19 @@ class Aviso extends Error {
 }
 
 const json = (dados, status = 200, cabecalhos = {}) =>
-  Response.json(dados, { status, headers: { "cache-control": "no-store", ...cabecalhos } });
+  Response.json(dados, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", ...cabecalhos } });
 
 const todos = async (consulta) => (await consulta.all()).results;
 
 // ---------- Cliente ----------
 
-async function verAgenda({ db }) {
+async function verAgenda({ db, env }) {
   const hoje = agora(config.fuso).slice(0, 10);
   const aPartirDe = agora(config.fuso, config.antecedencia);
-  const [marcados, bloqueios] = await Promise.all([
+  const [marcados, bloqueios, zap] = await Promise.all([
     todos(db.prepare("SELECT inicio, fim FROM agendamentos WHERE fim > ?").bind(`${hoje} 00:00`)),
     todos(db.prepare("SELECT inicio, fim, motivo FROM bloqueios WHERE fim > ? ORDER BY inicio").bind(`${hoje} 00:00`)),
+    situacao(env, db),
   ]);
   const ocupados = [...marcados, ...bloqueios];
   const limite = somaDias(hoje, config.diasAFrente + 1);
@@ -37,6 +40,7 @@ async function verAgenda({ db }) {
     servicos: config.servicos,
     expediente: config.expediente,
     avisos: bloqueios.filter((b) => b.motivo && b.inicio < limite),
+    whatsapp: promessa(zap),
     dias: diasDeTrabalho(config, hoje).map((data) => ({
       data,
       fechado: bloqueios.some((b) => b.inicio <= `${data} 00:00` && b.fim >= `${somaDias(data, 1)} 00:00`),
@@ -51,7 +55,7 @@ async function verAgenda({ db }) {
 function identifica({ nome, telefone }) {
   const cliente = { nome: limpaNome(nome), telefone: limpaTelefone(telefone) };
   if (!cliente.nome) throw new Aviso(400, "Escreva seu nome.");
-  if (!cliente.telefone) throw new Aviso(400, "Confira o telefone: precisa do DDD e do número.");
+  if (!cliente.telefone) throw new Aviso(400, "Confira o telefone: o DDD ou o número não existe.");
   return cliente;
 }
 
@@ -63,13 +67,28 @@ async function futurosDoCliente(db, cliente) {
   return lista.filter((a) => chaveDoNome(a.nome) === chaveDoNome(cliente.nome));
 }
 
-async function meusHorarios({ db, corpo }) {
-  const cliente = identifica(corpo);
-  const lista = await futurosDoCliente(db, cliente);
-  return json({ cliente, agendamentos: lista.map(({ id, inicio, fim, servico }) => ({ id, inicio, fim, servico })) });
+/** Se já marcou alguma vez com esse nome e telefone. */
+async function jaVeio(db, cliente) {
+  const nomes = await todos(db.prepare("SELECT DISTINCT nome FROM agendamentos WHERE telefone = ?").bind(cliente.telefone));
+  return nomes.some(({ nome }) => chaveDoNome(nome) === chaveDoNome(cliente.nome));
 }
 
-async function marcar({ db, corpo }) {
+async function meusHorarios({ db, corpo }) {
+  const cliente = identifica(corpo);
+  const [lista, convite] = await Promise.all([
+    futurosDoCliente(db, cliente),
+    jaVeio(db, cliente).then((sim) => sim && querConvite(db, cliente.telefone)),
+  ]);
+  return json({ cliente, agendamentos: lista.map(({ id, inicio, fim, servico }) => ({ id, inicio, fim, servico })), convite });
+}
+
+async function pararConvites({ db, corpo }) {
+  const cliente = identifica(corpo);
+  if (await jaVeio(db, cliente)) await paraConvites(db, cliente.telefone);
+  return json({ ok: true });
+}
+
+async function marcar({ db, env, corpo, depois }) {
   const cliente = identifica(corpo);
   const { data, hora } = corpo;
   const servico = config.servicos.find((s) => s.id === corpo.servico);
@@ -89,28 +108,38 @@ async function marcar({ db, corpo }) {
     throw new Aviso(409, "A barbearia não atende nesse horário. Escolha outro.");
   }
 
-  const { total } = await db
-    .prepare("SELECT COUNT(*) AS total FROM agendamentos WHERE telefone = ? AND fim > ?")
-    .bind(cliente.telefone, agora(config.fuso))
-    .first();
-  if (total >= config.maxPorTelefone) {
-    throw new Aviso(409, `Esse telefone já tem ${total} horários marcados. Cancele um deles para marcar outro.`);
-  }
-
-  // Conferir e gravar no mesmo comando impede que duas pessoas peguem o mesmo horário.
+  // Conferir e gravar no mesmo comando impede que duas pessoas peguem o mesmo horário
+  // e que alguém passe do limite marcando vários no mesmo segundo.
   const id = crypto.randomUUID();
   const gravado = await db
     .prepare(
       `INSERT INTO agendamentos (id, inicio, fim, servico, nome, telefone, criado_em)
        SELECT ?, ?, ?, ?, ?, ?, ?
-       WHERE NOT EXISTS (SELECT 1 FROM agendamentos WHERE inicio < ? AND fim > ?)
+       WHERE ? > (SELECT COUNT(*) FROM agendamentos WHERE telefone = ? AND fim > ?)
+         AND NOT EXISTS (SELECT 1 FROM agendamentos WHERE inicio < ? AND fim > ?)
          AND NOT EXISTS (SELECT 1 FROM bloqueios WHERE inicio < ? AND fim > ?)`,
     )
-    .bind(id, inicio, fim, servico.nome, cliente.nome, cliente.telefone, agora(config.fuso), fim, inicio, fim, inicio)
+    .bind(
+      id, inicio, fim, servico.nome, cliente.nome, cliente.telefone, agora(config.fuso),
+      config.maxPorTelefone, cliente.telefone, agora(config.fuso),
+      fim, inicio, fim, inicio,
+    )
     .run();
-  if (!gravado.meta.changes) throw new Aviso(409, "Esse horário acabou de ser ocupado. Escolha outro.");
+  if (!gravado.meta.changes) {
+    const { total } = await db.prepare("SELECT COUNT(*) AS total FROM agendamentos WHERE telefone = ? AND fim > ?")
+      .bind(cliente.telefone, agora(config.fuso))
+      .first();
+    throw new Aviso(409, total < config.maxPorTelefone
+      ? "Esse horário acabou de ser ocupado. Escolha outro."
+      : `Esse telefone já tem ${total} horários marcados. Para marcar outro, cancele um deles em Meus horários, com o nome usado para marcar.`);
+  }
 
-  return json({ cliente, agendamento: { id, inicio, fim, servico: servico.nome } }, 201);
+  const agendamento = { id, inicio, fim, servico: servico.nome };
+  // `corpo.whatsapp` diz que a pessoa viu, antes de marcar, o aviso de que receberia mensagens.
+  const zap = corpo.whatsapp === true && ehCelular(cliente.telefone) ? await situacao(env, db) : null;
+  const avisa = Boolean(promessa(zap));
+  if (avisa) depois(confirma(env, db, zap, { ...agendamento, ...cliente }, corpo.convite));
+  return json({ cliente, agendamento, whatsapp: avisa }, 201);
 }
 
 async function cancelar({ db, corpo }) {
@@ -127,18 +156,33 @@ async function entrarNoPainel({ corpo, senha }) {
   return json({ ok: true }, 200, { "set-cookie": await abreSessao(senha) });
 }
 
-const sairDoPainel = () => json({ ok: true }, 200, { "set-cookie": fechaSessao() });
+async function sairDoPainel({ db, sessao }) {
+  await encerraSessao(db, sessao);
+  return json({ ok: true }, 200, { "set-cookie": fechaSessao() });
+}
 
-async function verPainel({ db }) {
+async function verPainel({ db, env }) {
   const hoje = agora(config.fuso).slice(0, 10);
-  const [agendamentos, bloqueios] = await Promise.all([
+  const [agendamentos, bloqueios, whatsapp] = await Promise.all([
     todos(
       db.prepare("SELECT id, inicio, fim, servico, nome, telefone FROM agendamentos WHERE fim > ? ORDER BY inicio")
         .bind(`${hoje} 00:00`),
     ),
     todos(db.prepare("SELECT id, inicio, fim, motivo FROM bloqueios WHERE fim > ? ORDER BY inicio").bind(`${hoje} 00:00`)),
+    resumo(env, db),
   ]);
-  return json({ hoje, expediente: config.expediente, dias: diasDeTrabalho(config, hoje), agendamentos, bloqueios });
+  return json({ hoje, expediente: config.expediente, dias: diasDeTrabalho(config, hoje), agendamentos, bloqueios, whatsapp });
+}
+
+async function ligarWhatsApp({ db, env, corpo }) {
+  if (!(await situacao(env, db))) throw new Aviso(409, "Faltam as chaves do WhatsApp no Cloudflare (veja o README).");
+  try {
+    await (corpo.ligar === true ? liga : desliga)(env, db);
+  } catch (erro) {
+    if (erro instanceof ErroDaMeta) throw new Aviso(502, `Não deu para ligar. ${erro.message}`);
+    throw erro;
+  }
+  return json({ ok: true });
 }
 
 async function bloquear({ db, corpo }) {
@@ -180,12 +224,14 @@ const rotas = {
   "POST /api/meus-horarios": meusHorarios,
   "POST /api/marcar": marcar,
   "POST /api/cancelar": cancelar,
+  "POST /api/parar-convites": pararConvites,
   "POST /api/painel/entrar": entrarNoPainel,
   "POST /api/painel/sair": sairDoPainel,
   "GET /api/painel/agenda": verPainel,
   "POST /api/painel/bloquear": bloquear,
   "POST /api/painel/liberar": remover("bloqueios"),
   "POST /api/painel/cancelar": remover("agendamentos"),
+  "POST /api/painel/whatsapp": ligarWhatsApp,
 };
 
 /** Rotas que um robô exploraria, e a ação que a ficha dele precisa ter. */
@@ -193,6 +239,7 @@ const PROTEGIDAS = {
   "/api/marcar": "marcar",
   "/api/meus-horarios": "meus",
   "/api/cancelar": "meus",
+  "/api/parar-convites": "meus",
   "/api/painel/entrar": "painel",
 };
 
@@ -205,13 +252,18 @@ async function lerCorpo(req) {
   return corpo;
 }
 
-async function atender(req, env, caminho) {
+/** No IPv6, cada casa recebe bilhões de endereços, todos com o mesmo começo. */
+const rede = (ip) => (ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip);
+
+async function atender(req, env, ctx, caminho) {
   const rota = rotas[`${req.method} ${caminho}`];
   if (!rota) throw new Aviso(404, "Página não encontrada.");
 
   const db = env.DB;
   await preparar(db);
-  const pedido = { db };
+  // `depois` roda uma tarefa sem fazer a pessoa esperar por ela.
+  const depois = (tarefa) => ctx.waitUntil(tarefa.catch((erro) => console.error(erro)));
+  const pedido = { db, env, depois };
 
   const ip = req.headers.get("cf-connecting-ip") ?? "local";
   const noPainel = caminho.startsWith("/api/painel/");
@@ -222,13 +274,12 @@ async function atender(req, env, caminho) {
     if (pedido.senha.length < 8) {
       throw new Aviso(503, "O painel está sem senha. Crie a SENHA_PAINEL com 8 ou mais caracteres (veja o README).");
     }
-    if (!entrando && !(await sessaoValida(req, pedido.senha))) throw new Aviso(401, "Entre com a senha.");
+    if (!entrando) {
+      pedido.sessao = await leSessao(req, pedido.senha, db);
+      if (!pedido.sessao) throw new Aviso(401, "Entre com a senha.");
+    }
   }
   if (req.method === "POST") {
-    if (entrando || !noPainel) {
-      const livre = await dentroDoLimite(db, `${entrando ? "senha" : "cliente"} ${ip}`, entrando ? 10 : 40);
-      if (!livre) throw new Aviso(429, "Muitas tentativas. Espere alguns minutos e tente de novo.");
-    }
     pedido.corpo = await lerCorpo(req);
 
     const acao = PROTEGIDAS[caminho];
@@ -239,21 +290,31 @@ async function atender(req, env, caminho) {
       if (!(await ehPessoa({ ficha: pedido.corpo.ficha, acao, site, ip, segredo }))) {
         throw new Aviso(403, "Não deu para confirmar que você não é um robô. Tente de novo.");
       }
+      // Conta só depois de conferir a ficha: senão, qualquer página conseguiria gastar as tentativas de quem a abre.
+      if (!(await dentroDoLimite(db, `${entrando ? "senha" : "cliente"} ${rede(ip)}`, entrando ? 10 : 40))) {
+        throw new Aviso(429, "Muitas tentativas. Espere alguns minutos e tente de novo.");
+      }
     }
   }
   return rota(pedido);
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const caminho = new URL(req.url).pathname;
     try {
       if (!caminho.startsWith("/api/")) return Response.redirect(new URL("/", req.url), 302);
-      return await atender(req, env, caminho);
+      return await atender(req, env, ctx, caminho);
     } catch (erro) {
       if (erro instanceof Aviso) return json({ erro: erro.message }, erro.status);
       console.error(erro);
       return json({ erro: "Algo deu errado. Tente de novo." }, 500);
     }
+  },
+
+  /** O relógio das mensagens do WhatsApp (veja os horários em wrangler.jsonc). */
+  async scheduled(_evento, env) {
+    await preparar(env.DB);
+    await rodaRelogio(env, env.DB);
   },
 };

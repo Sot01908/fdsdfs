@@ -96,6 +96,8 @@ form.marcar { display: grid; gap: 36px; }
 .erro { color: var(--erro); font-weight: 650; }
 .erro:empty, .resumo:empty { display: none; }
 .apoio { color: var(--cinza); font-size: 15px; }
+.marca { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 650; }
+.marca input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--vermelho); }
 
 /* As opções são botões de rádio de verdade, só que escondidos atrás do desenho. */
 .opcao { position: relative; border-radius: 8px; cursor: pointer; }
@@ -200,6 +202,7 @@ dialog .campo input { background: var(--preto); }
 .lista b { display: block; font-weight: 700; }
 .lista b::first-letter, .agenda h1::first-letter, .comprovante .data::first-letter { text-transform: uppercase; } /* os dias vêm em minúscula */
 dialog .robo.aberta { padding: 16px 0 0; }
+.convites { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; }
 
 /* ---------- Painel ---------- */
 
@@ -208,6 +211,8 @@ dialog .robo.aberta { padding: 16px 0 0; }
 .painel { max-width: 1120px; margin: 0 auto; padding: 28px var(--margem) 56px; display: grid; gap: 40px; }
 .painel.senha { max-width: 460px; }
 .painel.senha form, .bloqueio { display: grid; gap: 16px; }
+.ajustes { display: grid; gap: 40px; }
+.mensagens .erro { margin-top: 8px; }
 .agenda { overflow: clip; border-radius: 14px; background: var(--grafite); }
 .agenda header { padding: 16px; background: var(--vermelho); color: #fff; } /* a mesma cor do dia escolhido no calendário */
 .agenda h1 { padding-bottom: 4px; }
@@ -223,15 +228,13 @@ dialog .robo.aberta { padding: 16px 0 0; }
 .painel .dia i { font-size: 13px; font-style: normal; font-weight: 500; }
 .painel .parado:not(:has(:checked)) { background: none; color: var(--apagado); }
 .dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.marca { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 650; }
-.marca input { width: 22px; height: 22px; accent-color: var(--vermelho); }
 .lista .relogio { flex: 0 0 2.8em; font-size: 20px; font-weight: 750; }
 .lista a { display: inline-block; margin: -10px 0; padding: 10px 0; color: inherit; white-space: nowrap; } /* área de toque de 44 px */
 .lista .fechado { color: var(--cinza); }
 
 @media (min-width: 860px) {
   .painel:not(.senha) { grid-template-columns: 5fr 6fr; align-items: start; }
-  .painel .bloqueio { grid-column: 1; }
+  .painel .ajustes { grid-column: 1; }
   .painel .agenda { grid-column: 2; grid-row: 1 / span 2; }
 }
 

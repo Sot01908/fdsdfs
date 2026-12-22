@@ -1,5 +1,5 @@
 // Sessão do painel: um cookie com a validade, assinado com a própria senha.
-// Trocar a senha derruba todas as sessões abertas.
+// "Sair" encerra só a sessão daquele aparelho. Trocar a senha derruba todas.
 const COOKIE = "painel";
 const DURACAO = 30 * 24 * 60 * 60; // 30 dias, em segundos
 const texto = new TextEncoder();
@@ -30,7 +30,17 @@ export async function abreSessao(senha) {
 
 export const fechaSessao = () => monta("", 0);
 
-export async function sessaoValida(req, senha) {
+/** A sessão que veio no pedido, ou null se não houver, se venceu, se foi encerrada ou se a assinatura não bate. */
+export async function leSessao(req, senha, db) {
   const m = (req.headers.get("cookie") ?? "").match(/(?:^|;\s*)painel=(\d+)\.([0-9a-f]{64})(?:;|$)/);
-  return Boolean(m) && Number(m[1]) > Date.now() / 1000 && confere(senha, m[1], deHex(m[2]));
+  if (!m || Number(m[1]) <= Date.now() / 1000 || !(await confere(senha, m[1], deHex(m[2])))) return null;
+  const [, validade, id] = m;
+  const encerrada = await db.prepare("SELECT 1 FROM encerradas WHERE sessao = ?").bind(id).first();
+  return encerrada ? null : { id, validade: Number(validade) };
 }
+
+export const encerraSessao = (db, { id, validade }) =>
+  db.batch([
+    db.prepare("DELETE FROM encerradas WHERE validade < ?").bind(Math.floor(Date.now() / 1000)),
+    db.prepare("INSERT OR IGNORE INTO encerradas (sessao, validade) VALUES (?, ?)").bind(id, validade),
+  ]);

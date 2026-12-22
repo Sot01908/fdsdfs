@@ -12,6 +12,8 @@ export function cria(tag, atributos = {}, ...filhos) {
   return el;
 }
 
+const SEM_CONEXAO = "Sem conexão. Verifique sua internet e tente de novo.";
+
 export async function api(rota, corpo) {
   let resposta;
   try {
@@ -21,7 +23,7 @@ export async function api(rota, corpo) {
       body: JSON.stringify(corpo),
     });
   } catch {
-    throw new Error("Sem conexão. Verifique sua internet e tente de novo.");
+    throw new Error(SEM_CONEXAO);
   }
   const dados = await resposta.json().catch(() => ({}));
   if (!resposta.ok) {
@@ -43,6 +45,8 @@ export const diaEMes = semQuebra(formato({ day: "numeric", month: "long" }));
 export const mesCurto = (data) => formato({ month: "short" })(data).replace(".", "");
 export const diaDaSemana = (data) => new Date(`${data}T00:00:00Z`).getUTCDay();
 export const vespera = (data) => new Date(Date.parse(`${data.slice(0, 10)}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
+
+export const horas = (n) => `${n} ${n === 1 ? "hora" : "horas"}`;
 
 /** "18:30" vira "18h30" e "09:00" vira "9h". */
 export const horaCurta = (hora) => `${Number(hora.slice(0, 2))}h${hora.slice(3) === "00" ? "" : hora.slice(3)}`;
@@ -142,7 +146,9 @@ const baixaVerificador = () => verificador ??= new Promise((pronto, falha) => {
   setTimeout(falha, 20_000);
 }).catch(() => {
   verificador = undefined;
-  throw new Error("A verificação contra robôs não carregou. Confira a internet, desligue o bloqueador de anúncios ou abra o site em outro navegador.");
+  throw new Error(navigator.onLine
+    ? "A verificação contra robôs não carregou. Confira a internet, desligue o bloqueador de anúncios ou abra o site em outro navegador."
+    : SEM_CONEXAO);
 });
 
 /**

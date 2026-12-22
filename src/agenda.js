@@ -72,15 +72,25 @@ export function horariosLivres(config, data, minutos, ocupados, aPartirDe) {
   return horarios;
 }
 
+/** Os DDDs que existem no Brasil. Um número errado aqui faria a mensagem do WhatsApp se perder. */
+const DDD = "1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9]";
+const TELEFONE = new RegExp(`^(${DDD})(9\\d{8}|[2-5]\\d{7})$`);
+
 /** Só os dígitos com DDD, sem o 55. Devolve null se não parecer um telefone. */
 export function limpaTelefone(texto) {
   let n = String(texto ?? "").replace(/\D/g, "");
   if (n.length > 11 && n.startsWith("55")) n = n.slice(2);
-  return /^[1-9][1-9](9\d{8}|[2-5]\d{7})$/.test(n) ? n : null;
+  return TELEFONE.test(n) ? n : null;
 }
 
+/** Celular tem 11 dígitos com o DDD; fixo tem 10 e quase nunca tem WhatsApp. */
+export const ehCelular = (telefone) => telefone.length === 11;
+
 export function limpaNome(texto) {
-  const nome = String(texto ?? "").replace(/\s+/g, " ").trim();
+  const nome = String(texto ?? "").normalize("NFC")
+    .replace(/\s+/g, " ")
+    .replace(/\p{C}|\p{M}{3,}/gu, "") // letras invisíveis, texto ao contrário e acentos empilhados
+    .trim();
   return nome.length >= 2 && nome.length <= 60 && /\p{L}{2}/u.test(nome) ? nome : null;
 }
 

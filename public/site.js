@@ -1,5 +1,6 @@
 import {
-  $, api, aplicaMascara, cria, dataLonga, diaEMes, leCliente, listaExpediente, mascara, montaCalendario, ocupado, protecao, vespera,
+  $, api, aplicaMascara, cria, dataLonga, diaEMes, horas, leCliente, listaExpediente, mascara, montaCalendario, ocupado, protecao,
+  vespera,
 } from "./comum.js";
 
 const reais = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -26,11 +27,12 @@ const cliente = {
   },
 };
 
-function preencheDados({ nome, telefone }) {
+function preencheDados({ nome, telefone, convite = false }) {
   for (const prefixo of ["", "login-"]) {
     $(`${prefixo}nome`).value = nome;
     $(`${prefixo}telefone`).value = mascara(telefone);
   }
+  $("convite").checked = convite;
 }
 
 // ---------- Escolhas ----------
@@ -74,12 +76,12 @@ const TURNOS = [["Manhã", "00:00", "12:59"], ["Tarde", "13:00", "17:59"], ["Noi
 
 function mostraHoras() {
   const dia = agenda.dias.find((d) => d.data === escolha.data);
-  const horas = dia ? livresEm(dia) : [];
-  if (!horas.includes(escolha.hora)) escolha.hora = null;
+  const vagas = dia ? livresEm(dia) : [];
+  if (!vagas.includes(escolha.hora)) escolha.hora = null;
 
   $("titulo-horas").textContent = dia ? `Horários de ${dataLonga(dia.data)}` : "Horários";
   $("horas").replaceChildren(...(dia
-    ? TURNOS.map(([nome, de, ate]) => [nome, horas.filter((h) => h >= de && h <= ate)])
+    ? TURNOS.map(([nome, de, ate]) => [nome, vagas.filter((h) => h >= de && h <= ate)])
       .filter(([, lista]) => lista.length)
       .map(([nome, lista]) => cria("div", { class: "turno" },
         cria("p", {}, nome),
@@ -94,6 +96,17 @@ function mostraResumo() {
   $("resumo").textContent = escolha.hora
     ? `${servicoAtual().nome}, ${dataLonga(escolha.data)}, às\u00a0${escolha.hora}. ${reais(servicoAtual().preco)}`
     : "";
+  $("zap-convite").hidden = !(agenda.whatsapp?.convite && servicoAtual().corte);
+}
+
+/** Só fala de WhatsApp quando as mensagens estão mesmo saindo. */
+function mostraWhatsApp() {
+  const zap = agenda.whatsapp;
+  $("zap-aviso").hidden = !zap;
+  if (!zap) return;
+  $("zap-aviso").textContent = `Ao marcar, você aceita receber no WhatsApp a confirmação e um lembrete ${horas(zap.lembrete)} antes, `
+    + "enviados pela Brooklyn Barbearia.";
+  $("zap-convite").lastElementChild.textContent = `Quero receber também um convite para cortar de novo depois de ${zap.convite} dias`;
 }
 
 function mostraAvisos() {
@@ -113,6 +126,7 @@ async function carrega() {
   escolha.servico ??= agenda.servicos[0].id;
   ajustaDia();
   mostraAvisos();
+  mostraWhatsApp();
   mostraServicos();
   mostraDias();
   mostraHoras();
@@ -150,11 +164,15 @@ $("marcar").addEventListener("submit", async (e) => {
 
   await ocupado($("confirmar"), async () => {
     try {
-      const { agendamento, cliente: salvo } = await roboMarcar.envia("marcar", { ...quem, ...escolha });
-      cliente.guarda(salvo);
+      const convite = $("zap-convite").hidden ? undefined : $("convite").checked; // sem a caixinha, vale a escolha anterior
+      const { agendamento, cliente: salvo, whatsapp } = await roboMarcar.envia("marcar", {
+        ...quem, ...escolha, convite, whatsapp: Boolean(agenda.whatsapp),
+      });
+      cliente.guarda({ ...salvo, convite: $("convite").checked });
       $("pronto-hora").textContent = agendamento.inicio.slice(11);
       $("pronto-data").textContent = dataLonga(agendamento.inicio);
-      $("pronto-detalhe").textContent = `${agendamento.servico} com a Daiane, em nome de ${salvo.nome}.`;
+      $("pronto-detalhe").textContent = `${agendamento.servico} com a Daiane, em nome de ${salvo.nome}.`
+        + (whatsapp ? " A confirmação chega no seu WhatsApp em instantes." : "");
       escolha.hora = null;
       $("marcar").hidden = true;
       $("pronto").hidden = false;
@@ -181,29 +199,43 @@ $("marcar-outro").addEventListener("click", () => {
 
 // ---------- Meus horários ----------
 
-let meus = [];
+let meus = { agendamentos: [], convite: false };
 
-/** Sem a lista em mãos, busca no site. */
-async function mostraMeus(agendamentos) {
+/** Sem a resposta em mãos, busca no site. */
+async function mostraMeus(resposta) {
   const quem = cliente.le();
   $("login").hidden = Boolean(quem);
   $("logado").hidden = !quem;
   if (!quem) return;
   $("quem").textContent = `${quem.nome}, ${mascara(quem.telefone)}`;
   $("lista-erro").textContent = "";
-  if (!agendamentos) $("lista").replaceChildren(cria("li", {}, "Buscando seus horários…"));
+  $("convites").hidden = true;
+  if (!resposta) $("lista").replaceChildren(cria("li", {}, "Buscando seus horários…"));
   try {
-    meus = agendamentos ?? (await roboMeus.envia("meus-horarios", quem)).agendamentos;
+    meus = resposta ?? await roboMeus.envia("meus-horarios", quem);
     mostraLista(quem);
+    $("convites-texto").textContent = "Você recebe um convite no WhatsApp para cortar de novo.";
+    $("convites").hidden = !meus.convite;
+    $("parar").hidden = false;
   } catch (erro) {
     $("lista").replaceChildren();
     $("lista-erro").textContent = erro.message;
   }
 }
 
+$("parar").addEventListener("click", () => ocupado($("parar"), async () => {
+  $("lista-erro").textContent = "";
+  try {
+    await roboMeus.envia("parar-convites", cliente.le());
+    cliente.guarda({ ...cliente.le(), convite: false });
+    $("convites-texto").textContent = "Pronto. Você não vai mais receber convites.";
+    $("parar").hidden = true;
+  } catch (erro) { $("lista-erro").textContent = erro.message; }
+}));
+
 function mostraLista(quem) {
-  $("lista").replaceChildren(...(meus.length
-    ? meus.map((a) => itemMarcado(a, quem))
+  $("lista").replaceChildren(...(meus.agendamentos.length
+    ? meus.agendamentos.map((a) => itemMarcado(a, quem))
     : [cria("li", {}, "Nenhum horário marcado com esse nome e telefone.")]));
 }
 
@@ -216,7 +248,7 @@ function itemMarcado(a, quem) {
     sim.addEventListener("click", () => ocupado(sim, async () => {
       try {
         await roboMeus.envia("cancelar", { ...quem, id: a.id });
-        meus = meus.filter((outro) => outro.id !== a.id);
+        meus.agendamentos = meus.agendamentos.filter((outro) => outro.id !== a.id);
         mostraLista(quem);
         carrega().catch(() => {});
       } catch (erro) { $("lista-erro").textContent = erro.message; }
@@ -243,9 +275,9 @@ $("login").addEventListener("submit", async (e) => {
   if (!quem) return;
   await ocupado(e.submitter, async () => {
     try {
-      const { cliente: conferido, agendamentos } = await roboMeus.envia("meus-horarios", quem);
-      cliente.guarda(conferido);
-      mostraMeus(agendamentos);
+      const resposta = await roboMeus.envia("meus-horarios", quem);
+      cliente.guarda({ ...resposta.cliente, convite: resposta.convite });
+      mostraMeus(resposta);
     } catch (erro) { $("login-erro").textContent = erro.message; }
   });
 });
@@ -257,6 +289,16 @@ aplicaMascara($("login-telefone"));
 const lembrado = cliente.le();
 if (lembrado) preencheDados(lembrado);
 $("recarregar").addEventListener("click", comeca);
+
+/** Os botões das mensagens do WhatsApp abrem o site direto nos horários da pessoa. */
+function abrePeloLink() {
+  if (location.hash !== "#meus") return;
+  history.replaceState(null, "", location.pathname); // recarregar a página não abre de novo
+  if (!$("meus").open) abreMeus();
+}
+addEventListener("hashchange", abrePeloLink);
+abrePeloLink();
+
 // Quem deixa a página aberta e volta depois vê a agenda atual.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && agenda) carrega().catch(() => {});

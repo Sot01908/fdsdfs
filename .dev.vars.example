@@ -3,3 +3,7 @@ SENHA_PAINEL=troque-esta-senha
 
 # Chave de teste do Cloudflare: aprova todo mundo, só para usar no computador.
 TURNSTILE_SECRET=1x0000000000000000000000000000000AA
+
+# Só para testar as mensagens do WhatsApp (veja o README). Cuidado: daqui elas saem de verdade.
+# WHATSAPP_CONTA=
+# WHATSAPP_TOKEN=

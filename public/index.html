@@ -64,6 +64,8 @@
             <input id="telefone" name="telefone" type="tel" autocomplete="tel-national" placeholder="(35) 90000-0000" enterkeyhint="done">
           </label>
           <p class="apoio">Seus dados não aparecem para outros clientes. Com eles você consulta ou cancela seus horários.</p>
+          <p class="apoio" id="zap-aviso" hidden></p>
+          <label class="marca" id="zap-convite" hidden><input id="convite" type="checkbox"><span></span></label>
         </div>
       </fieldset>
       <div class="campos">
@@ -115,6 +117,10 @@
     <div id="logado" hidden>
       <p id="quem"></p>
       <ul class="lista" id="lista"></ul>
+      <div class="convites" id="convites" hidden>
+        <p class="apoio" id="convites-texto" role="status"></p>
+        <button class="botao" id="parar" type="button">Parar convites</button>
+      </div>
       <p class="erro" id="lista-erro" role="alert"></p>
       <button class="discreto" id="sair" type="button">Sair</button>
     </div>
