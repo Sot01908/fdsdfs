@@ -1,0 +1,240 @@
+import { config } from "./config.js";
+import {
+  agora, cabeNoExpediente, chaveDoNome, dataValida, diasDeTrabalho, emHora, emMinutos,
+  horaValida, horariosLivres, limpaNome, limpaTelefone, somaDias,
+} from "./agenda.js";
+import { dentroDoLimite, preparar } from "./banco.js";
+import { abreSessao, fechaSessao, senhaCerta, sessaoValida } from "./sessao.js";
+
+/** Erro que pode ser mostrado para quem está usando o site. */
+class Aviso extends Error {
+  constructor(status, mensagem) {
+    super(mensagem);
+    this.status = status;
+  }
+}
+
+const json = (dados, status = 200, cabecalhos = {}) =>
+  Response.json(dados, { status, headers: { "cache-control": "no-store", ...cabecalhos } });
+
+const todos = async (consulta) => (await consulta.all()).results;
+
+// ---------- Cliente ----------
+
+async function verAgenda({ db }) {
+  const hoje = agora(config.fuso).slice(0, 10);
+  const aPartirDe = agora(config.fuso, config.antecedencia);
+  const [marcados, bloqueios] = await Promise.all([
+    todos(db.prepare("SELECT inicio, fim FROM agendamentos WHERE fim > ?").bind(`${hoje} 00:00`)),
+    todos(db.prepare("SELECT inicio, fim, motivo FROM bloqueios WHERE fim > ? ORDER BY inicio").bind(`${hoje} 00:00`)),
+  ]);
+  const ocupados = [...marcados, ...bloqueios];
+  const limite = somaDias(hoje, config.diasAFrente + 1);
+
+  return json({
+    hoje,
+    servicos: config.servicos,
+    expediente: config.expediente,
+    avisos: bloqueios.filter((b) => b.motivo && b.inicio < limite),
+    dias: diasDeTrabalho(config, hoje).map((data) => ({
+      data,
+      fechado: bloqueios.some((b) => b.inicio <= `${data} 00:00` && b.fim >= `${somaDias(data, 1)} 00:00`),
+      livres: Object.fromEntries(
+        config.servicos.map((s) => [s.id, horariosLivres(config, data, s.minutos, ocupados, aPartirDe)]),
+      ),
+    })),
+  });
+}
+
+/** O "login" do cliente é só nome e telefone. */
+function identifica({ nome, telefone }) {
+  const cliente = { nome: limpaNome(nome), telefone: limpaTelefone(telefone) };
+  if (!cliente.nome) throw new Aviso(400, "Escreva seu nome.");
+  if (!cliente.telefone) throw new Aviso(400, "Confira o telefone: precisa do DDD e do número.");
+  return cliente;
+}
+
+async function futurosDoCliente(db, cliente) {
+  const lista = await todos(
+    db.prepare("SELECT id, inicio, fim, servico, nome FROM agendamentos WHERE telefone = ? AND fim > ? ORDER BY inicio")
+      .bind(cliente.telefone, agora(config.fuso)),
+  );
+  return lista.filter((a) => chaveDoNome(a.nome) === chaveDoNome(cliente.nome));
+}
+
+async function meusHorarios({ db, corpo }) {
+  const cliente = identifica(corpo);
+  const lista = await futurosDoCliente(db, cliente);
+  return json({ cliente, agendamentos: lista.map(({ id, inicio, fim, servico }) => ({ id, inicio, fim, servico })) });
+}
+
+async function marcar({ db, corpo }) {
+  const cliente = identifica(corpo);
+  const { data, hora } = corpo;
+  const servico = config.servicos.find((s) => s.id === corpo.servico);
+  if (!servico) throw new Aviso(400, "Escolha um serviço.");
+  if (!dataValida(data) || !horaValida(hora)) throw new Aviso(400, "Escolha o dia e o horário.");
+
+  const de = emMinutos(hora);
+  const ate = de + servico.minutos;
+  const hoje = agora(config.fuso).slice(0, 10);
+  const inicio = `${data} ${hora}`;
+  const fim = `${data} ${emHora(ate)}`;
+
+  if (inicio < agora(config.fuso, config.antecedencia)) {
+    throw new Aviso(409, "Esse horário já passou ou está muito em cima da hora. Escolha outro.");
+  }
+  if (data > somaDias(hoje, config.diasAFrente) || de % 5 !== 0 || !cabeNoExpediente(config, data, de, ate)) {
+    throw new Aviso(409, "A barbearia não atende nesse horário. Escolha outro.");
+  }
+
+  const { total } = await db
+    .prepare("SELECT COUNT(*) AS total FROM agendamentos WHERE telefone = ? AND fim > ?")
+    .bind(cliente.telefone, agora(config.fuso))
+    .first();
+  if (total >= config.maxPorTelefone) {
+    throw new Aviso(409, `Esse telefone já tem ${total} horários marcados. Cancele um deles para marcar outro.`);
+  }
+
+  // Conferir e gravar no mesmo comando impede que duas pessoas peguem o mesmo horário.
+  const id = crypto.randomUUID();
+  const gravado = await db
+    .prepare(
+      `INSERT INTO agendamentos (id, inicio, fim, servico, nome, telefone, criado_em)
+       SELECT ?, ?, ?, ?, ?, ?, ?
+       WHERE NOT EXISTS (SELECT 1 FROM agendamentos WHERE inicio < ? AND fim > ?)
+         AND NOT EXISTS (SELECT 1 FROM bloqueios WHERE inicio < ? AND fim > ?)`,
+    )
+    .bind(id, inicio, fim, servico.nome, cliente.nome, cliente.telefone, agora(config.fuso), fim, inicio, fim, inicio)
+    .run();
+  if (!gravado.meta.changes) throw new Aviso(409, "Esse horário acabou de ser ocupado. Escolha outro.");
+
+  return json({ cliente, agendamento: { id, inicio, fim, servico: servico.nome } }, 201);
+}
+
+async function cancelar({ db, corpo }) {
+  const meus = await futurosDoCliente(db, identifica(corpo));
+  if (!meus.some((a) => a.id === corpo.id)) throw new Aviso(404, "Esse horário não está mais marcado.");
+  await db.prepare("DELETE FROM agendamentos WHERE id = ?").bind(corpo.id).run();
+  return json({ ok: true });
+}
+
+// ---------- Painel da Daiane ----------
+
+async function entrarNoPainel({ corpo, senha }) {
+  if (!(await senhaCerta(String(corpo.senha ?? ""), senha))) throw new Aviso(401, "Senha errada.");
+  return json({ ok: true }, 200, { "set-cookie": await abreSessao(senha) });
+}
+
+const sairDoPainel = () => json({ ok: true }, 200, { "set-cookie": fechaSessao() });
+
+async function verPainel({ db }) {
+  const hoje = agora(config.fuso).slice(0, 10);
+  const [agendamentos, bloqueios] = await Promise.all([
+    todos(
+      db.prepare("SELECT id, inicio, fim, servico, nome, telefone FROM agendamentos WHERE fim > ? ORDER BY inicio")
+        .bind(`${hoje} 00:00`),
+    ),
+    todos(db.prepare("SELECT id, inicio, fim, motivo FROM bloqueios WHERE fim > ? ORDER BY inicio").bind(`${hoje} 00:00`)),
+  ]);
+  return json({ hoje, expediente: config.expediente, dias: diasDeTrabalho(config, hoje), agendamentos, bloqueios });
+}
+
+async function bloquear({ db, corpo }) {
+  const { de, inicio, fim } = corpo;
+  const ate = corpo.ate || de;
+  if (!dataValida(de) || !dataValida(ate)) throw new Aviso(400, "Escolha o dia.");
+  if (ate < de) throw new Aviso(400, "O último dia precisa ser depois do primeiro.");
+
+  let bloqueio;
+  if (inicio || fim) {
+    if (!horaValida(inicio) || !horaValida(fim) || fim <= inicio) {
+      throw new Aviso(400, "Confira o horário: o fim precisa ser depois do início.");
+    }
+    bloqueio = { inicio: `${de} ${inicio}`, fim: `${de} ${fim}` };
+  } else {
+    bloqueio = { inicio: `${de} 00:00`, fim: `${somaDias(ate, 1)} 00:00` };
+  }
+
+  const motivo = String(corpo.motivo ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+  await db.prepare("INSERT INTO bloqueios (id, inicio, fim, motivo) VALUES (?, ?, ?, ?)")
+    .bind(crypto.randomUUID(), bloqueio.inicio, bloqueio.fim, motivo)
+    .run();
+  // Quem já estava marcado continua na agenda. O painel avisa quantos são.
+  const { total } = await db.prepare("SELECT COUNT(*) AS total FROM agendamentos WHERE inicio < ? AND fim > ?")
+    .bind(bloqueio.fim, bloqueio.inicio)
+    .first();
+  return json({ jaMarcados: total }, 201);
+}
+
+const remover = (tabela) => async ({ db, corpo }) => {
+  await db.prepare(`DELETE FROM ${tabela} WHERE id = ?`).bind(String(corpo.id ?? "")).run();
+  return json({ ok: true });
+};
+
+// ---------- Rotas ----------
+
+const rotas = {
+  "GET /api/agenda": verAgenda,
+  "POST /api/meus-horarios": meusHorarios,
+  "POST /api/marcar": marcar,
+  "POST /api/cancelar": cancelar,
+  "POST /api/painel/entrar": entrarNoPainel,
+  "POST /api/painel/sair": sairDoPainel,
+  "GET /api/painel/agenda": verPainel,
+  "POST /api/painel/bloquear": bloquear,
+  "POST /api/painel/liberar": remover("bloqueios"),
+  "POST /api/painel/cancelar": remover("agendamentos"),
+};
+
+async function lerCorpo(req) {
+  // Exigir JSON impede que um formulário de outro site poste aqui.
+  const corpo = (req.headers.get("content-type") ?? "").startsWith("application/json")
+    ? await req.json().catch(() => null)
+    : null;
+  if (!corpo || typeof corpo !== "object") throw new Aviso(400, "Pedido inválido.");
+  return corpo;
+}
+
+async function atender(req, env, caminho) {
+  const rota = rotas[`${req.method} ${caminho}`];
+  if (!rota) throw new Aviso(404, "Página não encontrada.");
+
+  const db = env.DB;
+  await preparar(db);
+  const pedido = { db };
+
+  const ip = req.headers.get("cf-connecting-ip") ?? "local";
+  const noPainel = caminho.startsWith("/api/painel/");
+  const entrando = caminho === "/api/painel/entrar";
+
+  if (noPainel) {
+    pedido.senha = env.SENHA_PAINEL ?? "";
+    if (pedido.senha.length < 8) {
+      throw new Aviso(503, "O painel está sem senha. Crie a SENHA_PAINEL com 8 ou mais caracteres (veja o README).");
+    }
+    if (!entrando && !(await sessaoValida(req, pedido.senha))) throw new Aviso(401, "Entre com a senha.");
+  }
+  if (req.method === "POST") {
+    if (entrando || !noPainel) {
+      const livre = await dentroDoLimite(db, `${entrando ? "senha" : "cliente"} ${ip}`, entrando ? 10 : 40);
+      if (!livre) throw new Aviso(429, "Muitas tentativas. Espere alguns minutos e tente de novo.");
+    }
+    pedido.corpo = await lerCorpo(req);
+  }
+  return rota(pedido);
+}
+
+export default {
+  async fetch(req, env) {
+    const caminho = new URL(req.url).pathname;
+    try {
+      if (!caminho.startsWith("/api/")) return Response.redirect(new URL("/", req.url), 302);
+      return await atender(req, env, caminho);
+    } catch (erro) {
+      if (erro instanceof Aviso) return json({ erro: erro.message }, erro.status);
+      console.error(erro);
+      return json({ erro: "Algo deu errado. Tente de novo." }, 500);
+    }
+  },
+};

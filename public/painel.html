@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agenda da Daiane</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/estilo.css">
+  <script type="module" src="/painel.js"></script>
+</head>
+<body>
+  <header class="barra">
+    <a href="/" aria-label="Ir para o site"><img src="/logo.svg" alt="Brooklyn Barbearia" width="3725" height="1705"></a>
+    <button class="botao" id="sair" type="button" hidden>Sair</button>
+  </header>
+
+  <main class="painel senha" id="entrada" hidden>
+    <form id="entrar">
+      <h2>Agenda da Daiane</h2>
+      <label class="campo">Senha
+        <input id="senha" type="password" autocomplete="current-password" required>
+      </label>
+      <p class="erro" id="entrar-erro" role="alert"></p>
+      <button class="botao forte">Entrar</button>
+    </form>
+  </main>
+
+  <main class="painel" id="painel" hidden>
+    <fieldset>
+      <legend>Dias</legend>
+      <div class="calendario" id="dias"></div>
+    </fieldset>
+
+    <section class="agenda" aria-live="polite">
+      <h2 id="titulo-dia"></h2>
+      <p class="apoio" id="contagem"></p>
+      <ul class="lista" id="lista"></ul>
+      <p class="erro" id="erro" role="alert"></p>
+    </section>
+
+    <form class="bloqueio" id="bloquear">
+      <h2>Fechar a agenda</h2>
+      <div class="dupla">
+        <label class="campo">De <input id="de" type="date" required></label>
+        <label class="campo" id="campo-ate">Até <input id="ate" type="date"></label>
+      </div>
+      <label class="marca"><input id="inteiro" type="checkbox" checked> Dia inteiro</label>
+      <div class="dupla" id="horas" hidden>
+        <label class="campo">Das <input id="inicio" type="time" step="300"></label>
+        <label class="campo">Às <input id="fim" type="time" step="300"></label>
+      </div>
+      <label class="campo">Motivo (opcional, aparece no site)
+        <input id="motivo" maxlength="60" placeholder="Férias">
+      </label>
+      <p class="erro" id="bloquear-erro" role="alert"></p>
+      <p id="bloquear-ok" role="status"></p>
+      <button class="botao">Fechar a agenda</button>
+    </form>
+  </main>
+</body>
+</html>

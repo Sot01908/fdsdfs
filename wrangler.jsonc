@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "brooklyn-barbearia",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" },
+  // Sem database_id: o Cloudflare cria o banco sozinho na primeira publicação.
+  "d1_databases": [{ "binding": "DB", "database_name": "brooklyn-barbearia" }],
+  "observability": { "enabled": true }
+}

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Brooklyn Barbearia: marque seu horário</title>
+  <meta name="description" content="Marque corte, barba, sobrancelha, luzes ou platinado com a Daiane, na Brooklyn Barbearia.">
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="preload" href="/fontes/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/estilo.css">
+  <script type="module" src="/site.js"></script>
+</head>
+<body class="site">
+  <header class="cartaz">
+    <div class="topo">
+      <h1><img class="logo" src="/logo.svg" alt="Brooklyn Barbearia" width="3725" height="1705"></h1>
+      <div class="chamada">
+        <p>Marque seu horário com a Daiane.</p>
+        <button class="botao" id="abrir-meus" type="button">Meus horários</button>
+      </div>
+    </div>
+    <img class="ponte" src="/ponte.svg" alt="" width="1000" height="680">
+  </header>
+
+  <main class="conteudo">
+    <p class="aviso" id="aviso" hidden></p>
+    <noscript><p class="aviso">Ative o JavaScript do navegador para marcar seu horário.</p></noscript>
+
+    <div id="carregando" role="status">
+      <p>Carregando os horários…</p>
+      <button class="botao" id="recarregar" type="button" hidden>Tentar de novo</button>
+    </div>
+
+    <form class="marcar" id="marcar" novalidate hidden>
+      <fieldset>
+        <legend>Escolha o serviço</legend>
+        <div id="servicos"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Escolha o dia</legend>
+        <div class="calendario" id="dias"></div>
+      </fieldset>
+      <fieldset>
+        <legend id="titulo-horas">Escolha o horário</legend>
+        <div id="horas"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Seus dados</legend>
+        <div class="campos">
+          <label class="campo">Nome
+            <input id="nome" name="nome" autocomplete="name" maxlength="60" enterkeyhint="next">
+          </label>
+          <label class="campo">Telefone com DDD
+            <input id="telefone" name="telefone" type="tel" autocomplete="tel-national" placeholder="(35) 90000-0000" enterkeyhint="done">
+          </label>
+          <p class="apoio">Seus dados não aparecem para outros clientes. Com eles você consulta ou cancela seus horários.</p>
+        </div>
+      </fieldset>
+      <div class="campos">
+        <p class="resumo" id="resumo" aria-live="polite"></p>
+        <p class="erro" id="erro" role="alert"></p>
+        <button class="botao forte" id="confirmar">Marcar horário</button>
+      </div>
+    </form>
+
+    <section id="pronto" hidden>
+      <div class="comprovante">
+        <h2 id="pronto-titulo" tabindex="-1">Horário marcado</h2>
+        <p class="quando" id="pronto-hora"></p>
+        <p class="data" id="pronto-data"></p>
+        <p class="detalhe" id="pronto-detalhe"></p>
+      </div>
+      <div class="dentes"></div>
+      <div class="acoes">
+        <button class="botao" id="marcar-outro" type="button">Marcar outro</button>
+        <button class="botao" id="ver-meus" type="button">Ver meus horários</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rodape">
+    <h2>Horário de atendimento</h2>
+    <dl id="expediente"></dl>
+    <a href="/painel">Área da Daiane</a>
+  </footer>
+
+  <dialog id="meus" aria-labelledby="meus-titulo">
+    <div class="cabeca">
+      <h2 id="meus-titulo">Meus horários</h2>
+      <button class="botao" id="fechar-meus" type="button">Fechar</button>
+    </div>
+    <form id="login" novalidate>
+      <p>Entre com o nome e o telefone que você usou para marcar.</p>
+      <label class="campo">Nome
+        <input id="login-nome" autocomplete="name" maxlength="60" enterkeyhint="next">
+      </label>
+      <label class="campo">Telefone com DDD
+        <input id="login-telefone" type="tel" autocomplete="tel-national" placeholder="(35) 90000-0000" enterkeyhint="go">
+      </label>
+      <p class="erro" id="login-erro" role="alert"></p>
+      <button class="botao forte">Entrar</button>
+    </form>
+    <div id="logado" hidden>
+      <p id="quem"></p>
+      <ul class="lista" id="lista"></ul>
+      <p class="erro" id="lista-erro" role="alert"></p>
+      <button class="discreto" id="sair" type="button">Sair</button>
+    </div>
+  </dialog>
+</body>
+</html>
